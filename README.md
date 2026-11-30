@@ -37,7 +37,12 @@
 | ChatGPT／Codex 面板 | `codex-cache-watch/launch-codex-hud.command` | `codex-cache-watch/launch-codex-hud-en.command` |
 
 - **啟動方式**：在 Finder 按兩下 `.command`（等同 Windows 的 `.vbs`，啟動後終端機視窗可以關掉），或在終端機執行 `node antigravity-zh-tw/launch-zh-tw.js`、`node codex-cache-watch/launch-codex-hud.js`、`node hermes-cache-watch/launch-hermes-hud.js`。和 Windows 一樣，App 已經開著時要先完全結束（⌘Q）再從啟動器開。
-- **Gatekeeper**：從 ZIP 解壓的 `.command` 第一次會被擋下（「Apple 無法驗證…」）。按「完成」後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`，或到「系統設定 → 隱私權與安全性」按「仍要打開」。新版 macOS 已不能用右鍵 →「打開」略過。
+- **Gatekeeper（每次下載 ZIP 後要做一次）**：從網路下載的 `.command` 按兩下會跳出「未打開…Apple 無法驗證…是否為惡意軟體」，只有「完成」和「丟到垃圾桶」兩個按鈕。這是 macOS 對下載檔案的隔離標記，不是檔案損壞。請按「完成」（不要丟到垃圾桶），再用下列任一方式放行：
+  1. **移除隔離標記（建議，一次處理整個資料夾）**：在終端機輸入 `xattr -dr com.apple.quarantine `（最後留一個空格），把解壓後的最外層資料夾從 Finder 拖進終端機視窗，再按 Enter。指令不會顯示任何訊息；之後四個 `.command` 都能直接按兩下。
+  2. **逐一放行**：到「系統設定 → 隱私權與安全性」，在「安全性」區塊對被擋下的檔案按「仍要打開」，再按兩下一次並選「打開」。每個 `.command` 要各做一次。
+  3. **不使用 `.command`**：直接在終端機執行 `node <路徑>/launch-codex-hud.js`（可把 `.js` 檔拖進終端機取得路徑），Gatekeeper 不會擋，但終端機視窗要保持開著。
+
+  新版 macOS 已不能用右鍵 →「打開」略過。重新下載 ZIP 會得到新的隔離標記，需要再做一次；用 `git clone` 取得的檔案沒有這個標記。
 - **App 位置**：自動尋找 `Antigravity.app`、`ChatGPT.app`（2026 年 7 月起 Codex 已併入 ChatGPT 桌面版；較舊的安裝可能仍叫 `Codex.app`）、`Hermes.app`。放在其他位置時，用 `AGENT_TOOL_ANTIGRAVITY_EXE`／`AGENT_TOOL_CHATGPT_EXE`／`AGENT_TOOL_HERMES_EXE` 指向 `.app` 或其中的主執行檔。舊的原生版（ChatGPT Classic，非 Electron）沒有除錯埠，面板掛不上，會被略過。
 - **除錯埠擁有者檢查**：用 `/usr/sbin/lsof` 找出監聽埠的行程、確認只綁 `127.0.0.1`／`::1`，再核對該行程的執行檔位於上述 App bundle 的 `Contents/MacOS`；不符就拒絕注入。
 - **沒有 SafeClose**：ChatGPT／Codex 或 Hermes 已在沒有除錯埠的狀態下執行時，只會跳出提示請你先結束再重開，不會替你關閉。
