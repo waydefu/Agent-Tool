@@ -27,9 +27,9 @@
 
 **驗證狀態：** 自動化測試和 Windows 桌面實機驗收是不同層級。請先參閱 [測試範圍](docs/TESTING.md) 與 [安全稽核](docs/SECURITY_AUDIT.md)；在完成實機驗收之前，不宣稱全面相容或正式穩定。
 
-## macOS 桌面版（實驗性，尚未真機驗收）
+## macOS 桌面版（實驗性，僅部分真機驗證）
 
-三個啟動器都能在 macOS 執行，注入的繁中介面與面板和 Windows 版相同。需要 Node.js 22 以上與 `python3`，App 請放在 `/Applications` 或 `~/Applications`。**這部分是在 Linux 上開發的，目前只有自動化測試，還沒有在實際的 Mac 上驗收。**
+三個啟動器都能在 macOS 執行，注入的繁中介面與面板和 Windows 版相同。需要 Node.js 22 以上與 `python3`，App 請放在 `/Applications` 或 `~/Applications`。**驗證狀態：** ChatGPT／Codex 面板已在一台 Mac（ChatGPT.app 26.1120）上實跑成功；Antigravity 與 Hermes 在 macOS 上**還沒有實跑過**，App 名稱與路徑是推測的。明細見 [測試說明](docs/TESTING.md)。
 
 | 用途 | 繁體中文 | 英文 |
 |---|---|---|

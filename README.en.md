@@ -27,9 +27,9 @@ Use **Code → Codespaces** for a Linux environment with Python, Node.js, `rg`, 
 
 No third-party Python packages are required by the usage parsers. Do not run these launchers on an untrusted shared machine: the debugging connection can be accessed by other local processes.
 
-## macOS desktop (experimental, not yet verified on a real Mac)
+## macOS desktop (experimental, partially verified on a real Mac)
 
-All three launchers run on macOS and inject the same UI and HUDs as on Windows. Requires Node.js 22+ and `python3`; keep the apps in `/Applications` or `~/Applications`. **This support was developed on Linux and has only been exercised by automated tests so far.**
+All three launchers run on macOS and inject the same UI and HUDs as on Windows. Requires Node.js 22+ and `python3`; keep the apps in `/Applications` or `~/Applications`. **Verification status:** the ChatGPT / Codex HUD has run successfully on one Mac (ChatGPT.app 26.1120); Antigravity and Hermes have **not been run on macOS yet**, and their app names and paths are assumptions. See [testing](docs/TESTING.en.md) for details.
 
 - **Start**: double-click a `.command` file in Finder (the counterpart of the Windows `.vbs`; the Terminal window can be closed afterwards) — `antigravity-zh-tw/launch-zh-tw.command`, `antigravity-zh-tw/launch-en.command`, `codex-cache-watch/launch-codex-hud.command`, `codex-cache-watch/launch-codex-hud-en.command` — or run `node antigravity-zh-tw/launch-zh-tw.js`, `node codex-cache-watch/launch-codex-hud.js` or `node hermes-cache-watch/launch-hermes-hud.js` in a terminal. As on Windows, quit an already running app (⌘Q) before starting it from the launcher.
 - **Gatekeeper (once per downloaded ZIP)**: double-clicking a downloaded `.command` shows "Not Opened… Apple could not verify… is free of malware" with only **Done** and **Move to Trash**. This is the macOS quarantine flag on downloaded files, not a damaged file. Click **Done** (do not move it to the Trash), then use one of the following:
