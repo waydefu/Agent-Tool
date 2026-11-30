@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
+const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
 const { queryQuota, createQuotaPoller } = require('./live-quota');
 
 const PORT = 9346;
@@ -22,7 +23,12 @@ const hud = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + (fs.existsSy
 
 function resolveExe() {
   if (!IS_WIN) {
-    return process.env.AGENT_TOOL_HERMES_EXE || '/usr/local/lib/hermes-agent/apps/desktop/release/linux-arm64-unpacked/Hermes';
+    if (process.env.AGENT_TOOL_HERMES_EXE) return process.env.AGENT_TOOL_HERMES_EXE;
+    const rel = '/usr/local/lib/hermes-agent/apps/desktop/release';
+    const first = process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked';
+    const second = first === 'linux-unpacked' ? 'linux-arm64-unpacked' : 'linux-unpacked';
+    for (const d of [first, second]) { const p = `${rel}/${d}/Hermes`; if (fs.existsSync(p)) return p; }
+    return `${rel}/${first}/Hermes`;
   }
   return process.env.AGENT_TOOL_HERMES_EXE || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Hermes', 'Hermes.exe');
 }
@@ -50,14 +56,7 @@ function warnAlreadyRunning() {
   }
 }
 
-function evaluate(target, expression) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } }));
-    ws.onmessage = () => { try { ws.close(); } catch {} resolve(true); };
-    ws.onerror = () => resolve(false);
-  });
-}
+const evaluate = evaluateTarget;
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -77,20 +76,7 @@ async function targets() {
 }
 
 const done = new Set();
-function inject(target) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    let id = 0;
-    const send = (method, params) => ws.send(JSON.stringify({ id: ++id, method, params }));
-    ws.onopen = () => {
-      send('Page.addScriptToEvaluateOnNewDocument', { source: hud });
-      send('Runtime.evaluate', { expression: hud });
-      setTimeout(() => resolve(true), 800);
-    };
-    ws.onclose = () => done.delete(target.id);
-    ws.onerror = () => resolve(false);
-  });
-}
+const inject = (target) => injectTarget(target, hud, () => done.delete(target.id));
 
 function isMainPage(t) {
   if (t.type !== 'page' || !t.webSocketDebuggerUrl) return false;
@@ -108,8 +94,14 @@ function isMainPage(t) {
 (async () => {
   let up = false;
   let initialList = [];
-  try { initialList = await targets(); up = true; } catch (e) {
-    if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
+  // 擁有者檢查逾時不代表沒有除錯埠：重試幾次，仍逾時就視為已啟動，交給主迴圈繼續重試，不提示重啟。
+  for (let attempt = 0; attempt < 3 && !up; attempt++) {
+    try { initialList = await targets(); up = true; } catch (e) {
+      if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
+      if (e.code !== 'CDP_CHECK_TIMEOUT') break;
+      log('CDP owner check timed out at startup; retrying');
+      if (attempt === 2) up = true; else await sleep(2000);
+    }
   }
   if (!up) {
     if (isHermesRunning()) {
@@ -146,6 +138,7 @@ function isMainPage(t) {
   for (;;) {
     try {
       const list = await targets();
+      if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
       let newlyInjected = false;
@@ -169,9 +162,10 @@ function isMainPage(t) {
           try { lastCache = JSON.parse(json); cacheUpdated = true; } catch { log('invalid Hermes cache data'); }
         } else log('Hermes cache data unavailable');
       }
-      if (lastCache && (quotaChanged || newlyInjected || cacheUpdated)) {
+      if (quotaChanged || newlyInjected || cacheUpdated) {
         ensureOwner();
-        const json = JSON.stringify({ ...lastCache, ...quota });
+        // 快取資料不可用時仍推送額度；HUD 對空的 models / recent 會顯示「無資料」。
+        const json = JSON.stringify({ ...(lastCache || { models: [], recent: [] }), ...quota });
         for (const t of list) {
           if (done.has(t.id) && isMainPage(t)) {
             await evaluate(t, `window.__hermesCacheHud && window.__hermesCacheHud(${json})`);
@@ -181,6 +175,7 @@ function isMainPage(t) {
     } catch (e) {
       if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
       if (e.code === 'CDP_CHECK_TIMEOUT') { log('CDP owner check timed out; retrying'); await sleep(2000); continue; }
+      ensureOwner.invalidate();
       misses += 1;
       if ((seen && misses > 10) || (!seen && misses > 90)) {
         log('exit');

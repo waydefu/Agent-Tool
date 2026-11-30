@@ -193,12 +193,22 @@ def bar(p, w=10):
     return "█" * k + "░" * (w - k)
 
 
+def eff_mtime(f):
+    """WAL 模式下新寫入可能只出現在 -wal，取 .db 與 -wal 較新的 mtime。"""
+    t = os.path.getmtime(f)
+    try:
+        t = max(t, os.path.getmtime(f + "-wal"))
+    except OSError:
+        pass
+    return t
+
+
 def conversations(days=None):
     files = [f for d in DIRS for f in glob.glob(os.path.join(d, "*.db"))]
     if days:
         cut = time.time() - days * 86400
-        files = [f for f in files if max(os.path.getmtime(f), os.path.getmtime(f + "-wal") if os.path.exists(f + "-wal") else 0) >= cut]
-    return sorted(files, key=os.path.getmtime, reverse=True)
+        files = [f for f in files if eff_mtime(f) >= cut]
+    return sorted(files, key=eff_mtime, reverse=True)
 
 
 def summary(days):
@@ -248,8 +258,10 @@ def titles():
             continue
         try:
             con = sqlite3.connect(Path(p).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
-            out.update({r[0]: r[1:] for r in con.execute("select conversation_id, coalesce(nullif(title, ''), preview), parent_conversation_id, agent_name from conversation_summaries")})
-            con.close()
+            try:
+                out.update({r[0]: r[1:] for r in con.execute("select conversation_id, coalesce(nullif(title, ''), preview), parent_conversation_id, agent_name from conversation_summaries")})
+            finally:
+                con.close()
         except sqlite3.Error:
             pass
     return out
@@ -271,7 +283,7 @@ def collect(days):
             continue
         if not calls:
             continue
-        convs.append((os.path.basename(f)[:-3], time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(f))), calls, bd))
+        convs.append((os.path.basename(f)[:-3], time.strftime("%m-%d %H:%M", time.localtime(eff_mtime(f))), calls, bd))
         for _, (model, u, c, o) in calls:
             s = per_model[model]; s[0] += 1; s[1] += u; s[2] += c; s[3] += o; s[4] += (c == 0)
     return per_model, convs
@@ -484,8 +496,11 @@ if __name__ == "__main__":
             "updated": time.strftime("%H:%M:%S")}, ensure_ascii=False))
     elif a.html:
         path = html_report_en(a.days, a.every) if a.lang == "en" else html_report(a.days, a.every)
-        os.startfile(path)
-        print("已開啟", path)
+        if hasattr(os, "startfile"):
+            os.startfile(path)
+            print("已開啟", path)
+        else:
+            print("已產生", path)
         try:
             while a.every:
                 time.sleep(a.every)

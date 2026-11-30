@@ -36,6 +36,7 @@ test('queries live quota without enabling the hybrid2 channel', async () => {
   } });
   const quota = await queryQuota('codex-test', fake.spawn);
   assert.deepEqual(quota[0].buckets.map(b => [b.window, b.remaining]), [['week', 86], ['5h', 77]]);
+  assert.ok(quota[0].buckets.every(b => b.reset.endsWith(' 重置') && !b.reset.endsWith(' 已重置')));
   assert.ok(fake.args().includes('mcp_servers.hybrid2.enabled=false'));
 });
 
@@ -63,6 +64,7 @@ test('does not guess full quota when the last reset has passed', async () => {
   const fake = fakeServer({ rateLimits: { primary: { usedPercent: 80, windowDurationMins: 300, resetsAt: 1 } } });
   const quota = await queryQuota('codex-test', fake.spawn);
   assert.equal(quota[0].buckets[0].remaining, 20);
+  assert.match(quota[0].buckets[0].reset, / 已重置$/);
 });
 
 test('poller refreshes after 60 seconds and marks last result stale on failure', async () => {

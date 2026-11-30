@@ -8,6 +8,7 @@ Use Python 3.12 and Node.js 22+ in the repository root to run the automated test
 python -m unittest discover -s tests -p "test_*.py" -v
 python -I agy-cache-watch/agy_cache.py --selftest
 python -I codex-cache-watch/codex_cache.py --selftest
+python -I hermes-cache-watch/hermes_cache.py --selftest
 node --test
 node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
 ```
@@ -18,6 +19,7 @@ GitHub Actions runs tests on Linux and Windows. On Windows, the PowerShell shutd
 
 - Antigravity App 2.33: Traditional Chinese launch, native-English launch, both HUD languages, restart/reload, model quota, agent grouping, and shutdown.
 - ChatGPT / Codex: both HUD languages, login-independent startup, proper cache/source labels, five-hour and weekly quota, reload, and restart confirmation.
+- Hermes: HUD rendering, Codex quota (five-hour / weekly; past reset times labelled as already reset), `--days 0` meaning all history, reload and shutdown (untested on Windows).
 - Run `SafeClose-Codex.ps1 -DryRun` to check that unrelated applications (Claude, Hermes, Antigravity, etc.) are not included.
 - Confirm ports 9339/9340 bind only to loopback, are never forwarded, and that no raw private records are transmitted.
 - Test Windows 10/11 and the actual app versions you intend to support.

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 啟動器穩定性與安全強化：`shared/cdp-session.js` 統一 CDP `evaluate`／注入，加入 10 秒逾時並於連線關閉時結算，避免輪詢卡死與「已注入」標記錯置；啟動時擁有者檢查逾時不再誤判為沒有除錯埠（Codex 不再因此建議 SafeClose 重啟）；連線失敗或目標清單為空時立即使擁有者檢查快取失效；`--` 之後的 `--remote-debugging-*` 參數一律濾除；Hermes Linux 預設路徑依 CPU 架構選擇，快取統計失敗時仍顯示額度；Codex 安裝資料夾改以版本號比較，`LOCALAPPDATA` 未設定時不再崩潰。
+- 支援 `CODEX_HOME`（`codex_cache.py` 與 SafeClose 閒置檢查）；agy WAL 模式最新對話排序、SQLite 連線關閉與非 Windows `--html` 修正；Hermes `--days 0` 文字與 JSON 一致，已過期重置時間標示「已重置」；VBS 啟動器找不到預設 Node 時改用 PATH；Release 流程補齊 Hermes selftest 與 CDP 擁有者 PowerShell 檢查；文件補上 Hermes。以上 Windows 部分尚未實機驗證。
 - 修正翻譯引擎：擷取文字中的 `$&`、`` $` ``、`$'`、`$$` 不再被 `String.replace` 展開；regex 動態規則（如 `Connected to (.+)`）不再改寫 `<p>`／`<li>` 或對話／Markdown 容器內的文字（精確字典命中不受影響）。`SafeClose-Codex.ps1` 僅對已通過路徑白名單的根行程呼叫 `CloseMainWindow()`，並在 `Stop-Process -Force` 前以建立時間與執行檔路徑重新驗證 PID（Windows 尚未實機驗證）。
 - Hermes HUD 額度改為使用 Codex `app-server` 的 `account/rateLimits/read` 查詢，約每 60 秒啟動一次短暫查詢；需已安裝且登入 Codex。Linux 優先使用 `/usr/lib/chatgpt/resources/codex`，其他情況使用 PATH 中的 `codex`（Windows 為 `codex.exe`）。查詢程序明確停用名為 `hybrid2` 的 MCP 伺服器；查詢失敗保留上次結果並標示過期，退避後重試，不推測重置後額度。Windows 尚未實機驗證。
 

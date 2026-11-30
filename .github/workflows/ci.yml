@@ -41,6 +41,10 @@ jobs:
           node --check codex-cache-watch/launch-codex-hud.js
           node --check hermes-cache-watch/hud.js
           node --check hermes-cache-watch/launch-hermes-hud.js
+          node --check hermes-cache-watch/live-quota.js
+          node --check shared/app-launch.js
+          node --check shared/cdp-owner.js
+          node --check shared/cdp-session.js
           node --test
           node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
 

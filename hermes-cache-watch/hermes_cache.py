@@ -170,7 +170,7 @@ def build_json(days=30, db_path=None, quota=None):
 
 
 def summary(days=30, en=False):
-    d = build_json(days or 30)
+    d = build_json(days)
     if d["quota"]:
         for g in d["quota"]:
             if en:

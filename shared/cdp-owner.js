@@ -40,7 +40,8 @@ function createOwnerGuard(app, port, execute = execFileSync, clock = Date.now, t
     throw new TypeError('Invalid CDP owner guard configuration');
   }
   let checkedAt = null;
-  return function ensureTrustedOwner(force = false) {
+  // 連線失敗或 App 疑似已結束時呼叫：丟棄快取，下一次一定重新驗證埠的擁有者（維持 fail-closed）。
+  const guard = function ensureTrustedOwner(force = false) {
     if (!force && checkedAt !== null && clock() - checkedAt < ttlMs) return;
     try {
       if (platform === 'linux') {
@@ -64,5 +65,7 @@ function createOwnerGuard(app, port, execute = execFileSync, clock = Date.now, t
       throw error;
     }
   };
+  guard.invalidate = () => { checkedAt = null; };
+  return guard;
 }
 module.exports = { createOwnerGuard, linuxOwnerOk, procArgvs, splitCmdline };

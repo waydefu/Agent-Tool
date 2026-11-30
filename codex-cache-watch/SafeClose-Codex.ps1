@@ -85,7 +85,8 @@ $callerProcessId = if ($byId.ContainsKey([int]$PID)) { [int]$byId[[int]$PID].Par
 $hudProcs = @($all | Where-Object { $_.Name -match '^node(\.exe)?$' -and $_.CommandLine -match $hudScript -and [int]$_.ProcessId -ne $callerProcessId })
 
 # 檢查最近 $IdleSeconds 秒內是否有對話紀錄正在寫入
-$sess = "$env:USERPROFILE\.codex\sessions"
+$codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+$sess = Join-Path $codexHome 'sessions'
 $recent = Get-ChildItem $sess -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue |
     Where-Object { $_.LastWriteTime -gt (Get-Date).AddSeconds(-$IdleSeconds) } |
     Sort-Object LastWriteTime -Descending |
