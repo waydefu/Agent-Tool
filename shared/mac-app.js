@@ -7,7 +7,7 @@ const path = require('node:path');
 
 // `env` 可指向 .app bundle 或 bundle 內的主執行檔；未設定時只找 /Applications 與 ~/Applications。
 // 2026-07 起 Codex 桌面版併入 ChatGPT 桌面版：bundle 多為 ChatGPT.app（舊安裝可能仍叫 Codex.app），主執行檔為 ChatGPT。
-// 舊的原生版（ChatGPT Classic）不是 Electron、沒有除錯埠，resolveMacExe 以 Electron Framework 是否存在來略過它。
+// 舊的原生版（ChatGPT Classic）不是 Electron、沒有除錯埠，resolveMacExe 以 isElectronBundle 略過它。
 const MAC_APPS = {
   antigravity: { bundles: ['Antigravity.app'], env: 'AGENT_TOOL_ANTIGRAVITY_EXE' },
   codex: { bundles: ['ChatGPT.app', 'Codex.app'], env: 'AGENT_TOOL_CHATGPT_EXE' },
@@ -17,6 +17,14 @@ const EXEC_OPTS = { encoding: 'utf8', timeout: 10000, maxBuffer: 4 * 1024 * 1024
 
 const appRoots = (home) => ['/Applications', path.join(home, 'Applications')];
 const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+
+// 新版 ChatGPT.app 把 Electron Framework 改名為「Codex Framework.framework」（實機 26.1120 確認），
+// 所以不能只看框架名稱：改看 Resources/app.asar 或 Info.plist 的 ElectronAsarIntegrity（binary plist 也含此 ASCII 鍵名）。
+function isElectronBundle(bundle) {
+  const c = path.join(bundle, 'Contents');
+  if (fs.existsSync(path.join(c, 'Frameworks', 'Electron Framework.framework')) || fs.existsSync(path.join(c, 'Resources', 'app.asar'))) return true;
+  try { return fs.readFileSync(path.join(c, 'Info.plist'), 'latin1').includes('ElectronAsarIntegrity'); } catch { return false; }
+}
 
 // 主執行檔名稱取自 Info.plist 的 CFBundleExecutable；binary plist 時退回 Contents/MacOS 內唯一的檔案。
 function bundleExecutable(bundle) {
@@ -39,7 +47,7 @@ function resolveMacExe(app, { env = process.env, home = os.homedir() } = {}) {
   for (const root of appRoots(home)) {
     for (const name of MAC_APPS[app].bundles) {
       const bundle = path.join(root, name);
-      if (!fs.existsSync(path.join(bundle, 'Contents', 'Frameworks', 'Electron Framework.framework'))) continue;
+      if (!isElectronBundle(bundle)) continue;
       const exe = bundleExecutable(bundle);
       if (exe) return exe;
     }
@@ -109,4 +117,4 @@ function macDialog(title, message, execute = execFileSync) {
   } catch {}
 }
 
-module.exports = { MAC_APPS, bundleExecutable, resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macAppRunning, macDialog };
+module.exports = { MAC_APPS, isElectronBundle, bundleExecutable, resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macAppRunning, macDialog };

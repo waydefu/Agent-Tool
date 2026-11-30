@@ -30,6 +30,14 @@ test('macOS app lookup reads CFBundleExecutable and skips non-Electron bundles',
   const codex = bundle(home, 'Codex.app', { exe: ['Codex'], plist: 'bplist00 binary' });
   assert.equal(resolveMacExe('codex', { env: {}, home }), path.join(codex, 'Contents/MacOS/Codex'));
   assert.equal(resolveMacExe('hermes', { env: { AGENT_TOOL_HERMES_EXE: '/opt/x/Hermes' }, home }), '/opt/x/Hermes');
+  // 新版 ChatGPT.app（內建 Codex）：框架改名為 Codex Framework.framework，仍須被認出是 Electron。
+  for (const marker of ['asar', 'plist']) {
+    const h = tmpHome(t);
+    const app = bundle(h, 'ChatGPT.app', { exe: ['ChatGPT'], plist: marker === 'plist' ? 'bplist00 ElectronAsarIntegrity' : XML('ChatGPT'), electron: false });
+    fs.mkdirSync(path.join(app, 'Contents/Frameworks/Codex Framework.framework'), { recursive: true });
+    if (marker === 'asar') { fs.mkdirSync(path.join(app, 'Contents/Resources')); fs.writeFileSync(path.join(app, 'Contents/Resources/app.asar'), ''); }
+    assert.equal(resolveMacExe('codex', { env: {}, home: h }), path.join(app, 'Contents/MacOS/ChatGPT'), marker);
+  }
   assert.equal(resolveMacExe('antigravity', { env: { AGENT_TOOL_ANTIGRAVITY_EXE: ag + '/' }, home }), path.join(ag, 'Contents/MacOS/Electron'));
 });
 
