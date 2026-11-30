@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
+const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -13,7 +14,7 @@ const ensureOwner = createOwnerGuard('codex', PORT, undefined, undefined, OWNER_
 const LANG = process.argv.includes('--lang=en') || process.env.AGENT_TOOL_LANG === 'en' ? 'en' : 'zh-TW';
 process.env.AGENT_TOOL_LANG = LANG; // Pass language to the PowerShell restart helper.
 const IS_WIN = process.platform === 'win32';
-const ALIAS = IS_WIN ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'chatgpt-desktop.exe') : '';
+const ALIAS = IS_WIN && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'chatgpt-desktop.exe') : '';
 const LOG = path.join(__dirname, 'launch-codex-hud.log');
 const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
 
@@ -21,14 +22,25 @@ const HUD = path.join(__dirname, 'hud.js');
 const PY = path.join(__dirname, 'codex_cache.py');
 const hud = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + (fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '');
 
+// 依資料夾名稱中的版本號（如 OpenAI.Codex_26.1.10_x64__xxx）做數值比較，而非字串排序。
+function compareVersionDirs(a, b) {
+  const ver = (d) => (/_(\d+(?:\.\d+)*)_/.exec(d) || [, ''])[1].split('.').filter(Boolean).map(Number);
+  const x = ver(a), y = ver(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function resolveExe() {
   if (!IS_WIN) return process.env.AGENT_TOOL_CHATGPT_EXE || '/usr/bin/chatgpt';
   // Windows Store AppExecutionAlias (chatgpt-desktop.exe) 是特殊的 reparse point：
   // fs.existsSync 會回傳 false，必須用 fs.lstatSync 檢查，且不能直接 spawn WindowsApps 內的 ChatGPT.exe（會被 Windows 拒絕存取 EACCES）。
-  try { fs.lstatSync(ALIAS); return ALIAS; } catch {}
+  if (ALIAS) { try { fs.lstatSync(ALIAS); return ALIAS; } catch {} }
   try {
     const base = 'C:\\Program Files\\WindowsApps';
-    const dirs = fs.readdirSync(base).filter((d) => d.startsWith('OpenAI.Codex_') && d.includes('_x64__')).sort().reverse();
+    const dirs = fs.readdirSync(base).filter((d) => d.startsWith('OpenAI.Codex_') && d.includes('_x64__')).sort(compareVersionDirs).reverse();
     if (dirs.length) return path.join(base, dirs[0], 'app', 'ChatGPT.exe');
   } catch {}
   return ALIAS;
@@ -97,14 +109,7 @@ if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
   }
 }
 
-function evaluate(target, expression) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } }));
-    ws.onmessage = () => { try { ws.close(); } catch {} resolve(true); };
-    ws.onerror = () => resolve(false);
-  });
-}
+const evaluate = evaluateTarget;
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -124,20 +129,7 @@ async function targets() {
 }
 
 const done = new Set();
-function inject(target) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    let id = 0;
-    const send = (method, params) => ws.send(JSON.stringify({ id: ++id, method, params }));
-    ws.onopen = () => {
-      send('Page.addScriptToEvaluateOnNewDocument', { source: hud });
-      send('Runtime.evaluate', { expression: hud });
-      setTimeout(() => resolve(true), 800);
-    };
-    ws.onclose = () => done.delete(target.id);
-    ws.onerror = () => resolve(false);
-  });
-}
+const inject = (target) => injectTarget(target, hud, () => done.delete(target.id));
 
 function isMainPage(t) {
   if (t.type !== 'page' || !t.webSocketDebuggerUrl) return false;
@@ -157,8 +149,14 @@ function isMainPage(t) {
 (async () => {
   let up = false;
   let initialList = [];
-  try { initialList = await targets(); up = true; } catch (e) {
-    if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
+  // 擁有者檢查逾時不代表沒有除錯埠：重試幾次，仍逾時就視為已啟動，交給主迴圈繼續重試，不提示重啟。
+  for (let attempt = 0; attempt < 3 && !up; attempt++) {
+    try { initialList = await targets(); up = true; } catch (e) {
+      if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
+      if (e.code !== 'CDP_CHECK_TIMEOUT') break;
+      log('CDP owner check timed out at startup; retrying');
+      if (attempt === 2) up = true; else await sleep(2000);
+    }
   }
   if (!up) {
     if (isChatGptRunning()) {
@@ -208,6 +206,7 @@ function isMainPage(t) {
   for (;;) {
     try {
       const list = await targets();
+      if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
       let newlyInjected = false;
@@ -234,6 +233,7 @@ function isMainPage(t) {
     } catch (e) {
       if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
       if (e.code === 'CDP_CHECK_TIMEOUT') { log('CDP owner check timed out; retrying'); await sleep(2000); continue; }
+      ensureOwner.invalidate();
       misses += 1;
       if ((seen && misses > 10) || (!seen && misses > 90)) {
         log('exit');

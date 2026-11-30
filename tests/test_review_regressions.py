@@ -5,6 +5,7 @@ Synthetic data only; never read a real user's conversations.
 import contextlib
 import importlib.util
 import io
+import os
 import sqlite3
 import tempfile
 import time
@@ -141,6 +142,35 @@ class ReviewRegressions(unittest.TestCase):
                 self.assertIn('<html lang="en">', body)
                 self.assertIn("unsafe&lt;script&gt;", body)
                 self.assertIn("a &lt;bad&gt; title", body)
+
+    def test_agy_conversations_use_wal_mtime_for_sort_and_filter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old_db, new_db = Path(temp) / "a.db", Path(temp) / "b.db"
+            for f in (old_db, new_db):
+                f.write_bytes(b"")
+            now = time.time()
+            os.utime(old_db, (now - 100, now - 100))
+            os.utime(new_db, (now - 50, now - 50))
+            wal = Path(str(old_db) + "-wal")
+            wal.write_bytes(b"")
+            os.utime(wal, (now, now))
+            with patch.object(ag, "DIRS", [temp]):
+                self.assertEqual(ag.conversations(), [str(old_db), str(new_db)])
+                self.assertEqual(ag.conversations(days=1)[0], str(old_db))
+
+    def test_codex_home_env_is_honored(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"CODEX_HOME": temp}):
+            mod = load("codex-cache-watch/codex_cache.py", "codex_cache_home")
+            self.assertEqual(mod.CODEX_DIR, temp)
+            self.assertEqual(mod.SESS_DIRS[0], os.path.join(temp, "sessions"))
+
+    def test_hermes_summary_days_zero_means_all_history(self):
+        hm = load("hermes-cache-watch/hermes_cache.py", "hermes_cache_review")
+        empty = {"quota": [], "models": [], "recent": []}
+        with patch.object(hm, "build_json", return_value=empty) as bj, \
+             contextlib.redirect_stdout(io.StringIO()):
+            hm.summary(0)
+        bj.assert_called_once_with(0)
 
 
 if __name__ == "__main__":

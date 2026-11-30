@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HOME = os.path.expanduser("~")
-CODEX_DIR = os.path.join(HOME, ".codex")
+CODEX_DIR = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 STATE_DB = os.path.join(CODEX_DIR, "state_5.sqlite")
 HIST_DB = os.path.join(CODEX_DIR, "thread_history_1.sqlite")
 SESS_DIRS = [os.path.join(CODEX_DIR, "sessions"), os.path.join(CODEX_DIR, "archived_sessions")]

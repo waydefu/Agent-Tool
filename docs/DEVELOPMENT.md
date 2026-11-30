@@ -21,6 +21,7 @@ rg -n -C 3 -F 'SafeClose' codex-cache-watch   # 精準查看附近幾行
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 -I agy-cache-watch/agy_cache.py --selftest
 python3 -I codex-cache-watch/codex_cache.py --selftest
+python3 -I hermes-cache-watch/hermes_cache.py --selftest
 node --test
 bash -n .devcontainer/setup-tools.sh
 ```

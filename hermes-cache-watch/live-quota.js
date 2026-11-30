@@ -45,7 +45,7 @@ function queryQuotaOnce(executable, start, config) {
               const b = limits?.[field];
               if (!b || b.windowDurationMins !== mins || typeof b.usedPercent !== 'number' || !Number.isFinite(b.usedPercent) || b.usedPercent < 0 || b.usedPercent > 100) continue;
               const reset = typeof b.resetsAt === 'number' && Number.isFinite(b.resetsAt) && b.resetsAt > 0
-                ? new Date(b.resetsAt * 1000).toLocaleString('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) + ' 重置' : '';
+                ? new Date(b.resetsAt * 1000).toLocaleString('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) + (b.resetsAt * 1000 <= Date.now() ? ' 已重置' : ' 重置') : '';
               buckets.push({ window, label, remaining: Math.round(100 - b.usedPercent), used: b.usedPercent, reset });
             }
             if (!buckets.length) return finish(new Error('Codex quota unavailable'));

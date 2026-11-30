@@ -1,3 +1,7 @@
 Set sh = CreateObject("WScript.Shell")
-dir = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-sh.Run """C:\Program Files\nodejs\node.exe"" """ & dir & "\launch-zh-tw.js""", 0, False
+Set fso = CreateObject("Scripting.FileSystemObject")
+dir = fso.GetParentFolderName(WScript.ScriptFullName)
+' node.exe falls back to PATH if not in the default location
+node = "C:\Program Files\nodejs\node.exe"
+If fso.FileExists(node) Then node = """" & node & """" Else node = "node.exe"
+sh.Run node & " """ & dir & "\launch-zh-tw.js""", 0, False

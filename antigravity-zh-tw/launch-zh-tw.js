@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
+const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
@@ -31,14 +32,7 @@ const HUD = path.join(CACHE_DIR, 'hud.js');
 const hud = fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '';
 const payload = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + payloadZh + '\n' + hud;
 
-function evaluate(target, expression) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } }));
-    ws.onmessage = () => { try { ws.close(); } catch {} resolve(true); };
-    ws.onerror = () => resolve(false);
-  });
-}
+const evaluate = evaluateTarget;
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -74,7 +68,10 @@ async function pickPort() {
       PORT = p;
       ensureOwner = g;
       return { up: true };
-    } catch {}
+    } catch (e) {
+      // 擁有者檢查逾時：埠有回應，交給主迴圈重試，不要當成沒有除錯埠而重複啟動 App。
+      if (e.code === 'CDP_CHECK_TIMEOUT') { PORT = p; ensureOwner = g; return { up: true }; }
+    }
   }
   for (const p of CANDIDATE_PORTS) {
     if (await isPortFree(p)) {
@@ -107,21 +104,7 @@ function isAntigravityPage(t) {
 }
 
 const done = new Set();
-function inject(target) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    let id = 0;
-    const send = (method, params) => ws.send(JSON.stringify({ id: ++id, method, params }));
-    // 連線保持開著：addScriptToEvaluateOnNewDocument 只在連線存在時有效，視窗重新載入後才會自動再注入。
-    ws.onopen = () => {
-      send('Page.addScriptToEvaluateOnNewDocument', { source: payload });
-      send('Runtime.evaluate', { expression: payload });
-      setTimeout(() => resolve(true), 800);
-    };
-    ws.onclose = () => done.delete(target.id);
-    ws.onerror = () => resolve(false);
-  });
-}
+const inject = (target) => injectTarget(target, payload, () => done.delete(target.id));
 
 (async () => {
   const { up } = await pickPort();
@@ -142,6 +125,7 @@ function inject(target) {
   for (;;) {
     try {
       const list = await targets();
+      if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
       for (const t of list) {
@@ -160,6 +144,7 @@ function inject(target) {
     } catch (e) {
       if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
       if (e.code === 'CDP_CHECK_TIMEOUT') { log('CDP owner check timed out; retrying'); await sleep(2000); continue; }
+      ensureOwner.invalidate();
       misses += 1;
       // 還沒啟動完成時最多等 3 分鐘；啟動過後連續 20 秒連不上就視為 App 已關閉。
       if ((seen && misses > 10) || (!seen && misses > 90)) { log('exit'); process.exit(0); }

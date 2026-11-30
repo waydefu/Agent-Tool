@@ -16,6 +16,7 @@
 | `antigravity-zh-tw/src/locales/` | 翻譯字典與擴充 |
 | `agy-cache-watch/agy_cache.py`、`hud.js` | Antigravity 統計與 HUD |
 | `codex-cache-watch/codex_cache.py`、`hud.js` | Codex 統計與 HUD |
+| `hermes-cache-watch/hermes_cache.py`、`hud.js`、`launch-hermes-hud.js`、`live-quota.js` | Hermes 統計、HUD 與 Codex 額度查詢 |
 | `codex-cache-watch/SafeClose-Codex.ps1` | **高風險** Windows 行程關閉 |
 | `tests/` | 合成資料與回歸測試 |
 | `.github/workflows/` | CI 與 prerelease |
@@ -35,5 +36,6 @@ rg -n -C 3 -F 'RetrieveUserQuotaSummary' agy-cache-watch antigravity-zh-tw
 - `python3 -m unittest discover -s tests -p 'test_*.py' -v`
 - `python3 -I agy-cache-watch/agy_cache.py --selftest`
 - `python3 -I codex-cache-watch/codex_cache.py --selftest`
+- `python3 -I hermes-cache-watch/hermes_cache.py --selftest`
 - `node --test`
 - Codespaces 是 Linux，**不能**替代 Windows 的 VBS、CDP、SafeClose 真機驗收；Stable 必須遵守 `docs/RELEASE_CHECKLIST.md`。

@@ -68,3 +68,9 @@ test('unrelated files, webviews, and malformed CDP WebSocket paths are rejected'
   assert.equal(hm.isMainPage(tab('file:///tmp/unrelated/index.html', 9346)), false);
   assert.equal(hm.isMainPage({...tab('hermes://main/', 9346), webSocketDebuggerUrl: 'ws://evil.invalid:9346/devtools/page/1'}), false);
 });
+
+test('Codex package folders sort by numeric version, not by string', () => {
+  const env = loadChecks('codex-cache-watch/launch-codex-hud.js', 9340, ['compareVersionDirs']);
+  const dirs = ['OpenAI.Codex_26.9.0.0_x64__a', 'OpenAI.Codex_26.10.0.0_x64__a', 'OpenAI.Codex_26.2.5.0_x64__a'];
+  assert.equal(dirs.slice().sort(env.compareVersionDirs).reverse()[0], 'OpenAI.Codex_26.10.0.0_x64__a');
+});
