@@ -7,6 +7,7 @@ const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -14,6 +15,7 @@ const ensureOwner = createOwnerGuard('codex', PORT, undefined, undefined, OWNER_
 const LANG = process.argv.includes('--lang=en') || process.env.AGENT_TOOL_LANG === 'en' ? 'en' : 'zh-TW';
 process.env.AGENT_TOOL_LANG = LANG; // Pass language to the PowerShell restart helper.
 const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 const ALIAS = IS_WIN && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'chatgpt-desktop.exe') : '';
 const LOG = path.join(__dirname, 'launch-codex-hud.log');
 const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
@@ -34,6 +36,7 @@ function compareVersionDirs(a, b) {
 }
 
 function resolveExe() {
+  if (IS_MAC) return resolveMacExe('codex');
   if (!IS_WIN) return process.env.AGENT_TOOL_CHATGPT_EXE || '/usr/bin/chatgpt';
   // Windows Store AppExecutionAlias (chatgpt-desktop.exe) 是特殊的 reparse point：
   // fs.existsSync 會回傳 false，必須用 fs.lstatSync 檢查，且不能直接 spawn WindowsApps 內的 ChatGPT.exe（會被 Windows 拒絕存取 EACCES）。
@@ -47,6 +50,7 @@ function resolveExe() {
 }
 
 function isChatGptRunning() {
+  if (IS_MAC) return macAppRunning(resolveExe());
   if (!IS_WIN) {
     return procArgvs().some((a) => path.basename(a[0] || '') === 'ChatGPT' && !a.some((x) => x.startsWith('--type=')));
   }
@@ -60,11 +64,12 @@ function isChatGptRunning() {
 
 function bringExistingToFrontAndWarn() {
   if (!IS_WIN) {
-    // Linux 沒有 SafeClose：不替使用者關閉 ChatGPT，只提示先自行關閉再重開。
+    // Linux／macOS 沒有 SafeClose：不替使用者關閉 ChatGPT，只提示先自行關閉再重開。
     const msg = LANG === 'en'
       ? 'ChatGPT / Codex is already running without debugging port 9340, so the usage HUD cannot attach. Close ChatGPT, then start it again from this launcher.'
       : 'ChatGPT / Codex 已經在執行，但沒有開啟除錯埠 9340，面板無法掛上。請先關閉 ChatGPT，再從這個捷徑重新開啟。';
-    try { execFileSync('zenity', ['--info', '--no-wrap', '--title=ChatGPT / Codex HUD', `--text=${msg}`]); } catch {}
+    if (IS_MAC) macDialog('ChatGPT / Codex HUD', msg);
+    else { try { execFileSync('zenity', ['--info', '--no-wrap', '--title=ChatGPT / Codex HUD', `--text=${msg}`]); } catch {} }
     return false;
   }
   // 若舊的 ChatGPT 已經在沒有除錯埠（9340）的狀態下執行，先把視窗喚醒到最前面，並彈出提示詢問是否自動安全重啟以掛載面板。
@@ -140,7 +145,7 @@ function isMainPage(t) {
     const u = new URL(t.url || '');
     if (u.pathname.includes('avatar-overlay') || u.search.includes('avatar-overlay')) return false;
     if (u.protocol === 'app:') return !u.hostname || ['chatgpt', 'codex', '-'].includes(u.hostname);
-    if (u.protocol === 'file:') return /\/(?:OpenAI\.Codex_[^/]+|OpenAI\/Codex|ChatGPT)\//i.test(u.pathname);
+    if (u.protocol === 'file:') return /\/(?:OpenAI\.Codex_[^/]+|OpenAI\/Codex|ChatGPT|(?:Codex|ChatGPT)\.app)\//i.test(u.pathname);
     if ((u.protocol === 'http:' || u.protocol === 'https:') && ['localhost', '127.0.0.1'].includes(u.hostname)) return true;
     return u.protocol === 'https:' && (u.hostname === 'chatgpt.com' || u.hostname.endsWith('.chatgpt.com'));
   } catch { return false; }
@@ -180,6 +185,13 @@ function isMainPage(t) {
       }
     }
     const exe = resolveExe();
+    if (IS_MAC && !exe) {
+      log('Codex.app (Electron) not found in /Applications or ~/Applications; set AGENT_TOOL_CHATGPT_EXE');
+      macDialog('ChatGPT / Codex HUD', LANG === 'en'
+        ? 'The Codex desktop app (Codex.app) was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_CHATGPT_EXE.'
+        : '在 /Applications 或 ~/Applications 找不到 Codex 桌面版（Codex.app）。請把 App 移到那裡，或設定 AGENT_TOOL_CHATGPT_EXE。');
+      process.exit(1);
+    }
     log(`starting ChatGPT/Codex with local debug port ${PORT}`);
     try {
       const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore', windowsHide: false });

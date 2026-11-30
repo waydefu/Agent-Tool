@@ -18,7 +18,7 @@
   python -I codex_cache.py --html       產生視覺化 report.html 並開啟
   python -I codex_cache.py --selftest   自我測試
 """
-import argparse, glob, json, os, re, sqlite3, sys, time
+import argparse, glob, json, os, re, sqlite3, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -819,7 +819,13 @@ if __name__ == "__main__":
         print(json.dumps(build_json(a.days), ensure_ascii=False))
     elif a.html:
         p = html_report_en(a.days, a.every) if a.lang == "en" else html_report(a.days, a.every)
-        os.startfile(p)
-        print("已開啟", p)
+        if hasattr(os, "startfile"):
+            os.startfile(p)
+            print("已開啟", p)
+        elif sys.platform == "darwin":
+            subprocess.run(["/usr/bin/open", p], check=False)
+            print("已開啟", p)
+        else:
+            print("已產生", p)
     else:
         (summary_en if a.lang == "en" else summary)(a.days)

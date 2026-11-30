@@ -18,7 +18,7 @@ body:
     id: environment
     attributes:
       label: 執行環境
-      description: Windows 版本、桌面 App 版本、Node.js 與 Python 版本（適用時）
+      description: 作業系統（Windows／macOS／Linux）版本、桌面 App 版本、Node.js 與 Python 版本（適用時）
       placeholder: "Windows 11 24H2；App x.y；Node 22；Python 3.12"
     validations:
       required: true

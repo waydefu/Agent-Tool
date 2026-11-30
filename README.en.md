@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/waydefu/Agent-Tool/actions/workflows/ci.yml/badge.svg)](https://github.com/waydefu/Agent-Tool/actions/workflows/ci.yml)
 
-**Agent-Tool** is a collection of community-maintained Windows utilities for Google Antigravity and the ChatGPT / Codex desktop app. It adds a Traditional Chinese interface option for Antigravity and provides on-screen cache, usage-limit and context breakdown dashboards.
+**Agent-Tool** is a collection of community-maintained utilities for Google Antigravity and the ChatGPT / Codex desktop app on Windows, with experimental macOS and Linux support. It adds a Traditional Chinese interface option for Antigravity and provides on-screen cache, usage-limit and context breakdown dashboards.
 
 | Utility | What it does |
 |---|---|
@@ -21,11 +21,22 @@ Use **Code → Codespaces** for a Linux environment with Python, Node.js, `rg`, 
 
 ## Requirements
 
-- Windows 10/11, Node.js **22+** and Python **3** (CI uses Python 3.12).
+- Windows 10/11 (or macOS / Linux, both experimental — see below), Node.js **22+** and Python **3** (CI uses Python 3.12).
 - A separately installed Antigravity or ChatGPT / Codex desktop app for the corresponding HUD.
 - Download this repository via **Code → Download ZIP**, then extract it. Keep the tool directories together; the Antigravity launcher looks for the HUD next to its own directory.
 
 No third-party Python packages are required by the usage parsers. Do not run these launchers on an untrusted shared machine: the debugging connection can be accessed by other local processes.
+
+## macOS desktop (experimental, not yet verified on a real Mac)
+
+All three launchers run on macOS and inject the same UI and HUDs as on Windows. Requires Node.js 22+ and `python3`; keep the apps in `/Applications` or `~/Applications`. **This support was developed on Linux and has only been exercised by automated tests so far.**
+
+- **Start**: double-click a `.command` file in Finder (the counterpart of the Windows `.vbs`; the Terminal window can be closed afterwards) — `antigravity-zh-tw/launch-zh-tw.command`, `antigravity-zh-tw/launch-en.command`, `codex-cache-watch/launch-codex-hud.command`, `codex-cache-watch/launch-codex-hud-en.command` — or run `node antigravity-zh-tw/launch-zh-tw.js`, `node codex-cache-watch/launch-codex-hud.js` or `node hermes-cache-watch/launch-hermes-hud.js` in a terminal. As on Windows, quit an already running app (⌘Q) before starting it from the launcher.
+- **Gatekeeper**: a `.command` extracted from a downloaded ZIP may be blocked the first time. Right-click → **Open**, or run `xattr -dr com.apple.quarantine <extracted folder>`.
+- **App location**: `Antigravity.app`, `Codex.app` and `Hermes.app` are found automatically. For other locations set `AGENT_TOOL_ANTIGRAVITY_EXE` / `AGENT_TOOL_CHATGPT_EXE` / `AGENT_TOOL_HERMES_EXE` to the `.app` bundle or its main executable. The native (non-Electron) `ChatGPT.app` has no debugging port, so the HUD cannot attach to it and it is skipped.
+- **CDP owner check**: `/usr/sbin/lsof` identifies the process that owns the listening port, confirms it is bound only to `127.0.0.1` / `::1`, and the executable must be inside `Contents/MacOS` of one of the bundles above; otherwise injection is refused.
+- **No SafeClose**: if ChatGPT / Codex or Hermes is already running without the debug port, a dialog asks you to quit and start again; nothing is closed for you.
+- **Expected limits**: the native macOS menu bar is not web content and is not translated; the dictionary follows the Windows strings, so labels containing ⌘ shortcuts may stay in English; HUD placement has not been checked against a Mac window.
 
 ## Linux desktop (experimental)
 
@@ -43,6 +54,8 @@ node codex-cache-watch/launch-codex-hud.js
 - If ChatGPT is already running without the debug port, the launcher only asks you to close it and start again; there is no Linux equivalent of `SafeClose-Codex.ps1`.
 
 ## Choose your language
+
+On macOS use the `.command` files with the same names instead of `.vbs`.
 
 | Experience | Traditional Chinese | English |
 |---|---|---|
@@ -77,7 +90,7 @@ Run the command from the corresponding directory, **not both in the same directo
 
 **ChatGPT / Codex dashboard:** token records come from `~/.codex/sessions/**/rollout-*.jsonl`; thread metadata comes from `state_5.sqlite` and `thread_history_1.sqlite`. Five-hour and weekly remaining limits are taken from the latest locally observed `rate_limits` data; they may be stale if the app has not refreshed them. Only the **40 most recently updated threads** in the selected period are scanned for on-screen statistics, so aggregated totals are not necessarily complete across a busy account. For conversations with rollout logs, call-level input, cached input and output are measured. **Context category totals still use approximate character-to-token conversion.** When only historical SQLite information exists, call counts and cache metrics are estimates, marked as such and excluded from overall/model measured totals.
 
-**Hermes dashboard:** run `node hermes-cache-watch/launch-hermes-hud.js`. Hermes cache statistics refresh about every 30 seconds. Codex limits are fetched using `codex app-server` and `account/rateLimits/read` approximately every 60 seconds; the query process exits after each request. Codex must be installed and signed in. Linux prefers `/usr/lib/chatgpt/resources/codex`, otherwise the launcher uses `codex` on PATH (`codex.exe` on Windows). The query disables the MCP server named `hybrid2`. Failure marks the last result stale or unavailable and retries with backoff; it does not infer 100% from an expired reset. Windows has not been tested on a real desktop.
+**Hermes dashboard:** run `node hermes-cache-watch/launch-hermes-hud.js`. Hermes cache statistics refresh about every 30 seconds. Codex limits are fetched using `codex app-server` and `account/rateLimits/read` approximately every 60 seconds; the query process exits after each request. Codex must be installed and signed in. Linux prefers `/usr/lib/chatgpt/resources/codex` and macOS `/Applications/Codex.app/Contents/Resources/codex`; otherwise the launcher uses `codex` on PATH (`codex.exe` on Windows). The query disables the MCP server named `hybrid2`. Failure marks the last result stale or unavailable and retries with backoff; it does not infer 100% from an expired reset. Windows and macOS have not been tested on a real desktop.
 
 ### Terminal mode
 

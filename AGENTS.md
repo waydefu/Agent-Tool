@@ -17,6 +17,8 @@
 | `agy-cache-watch/agy_cache.py`、`hud.js` | Antigravity 統計與 HUD |
 | `codex-cache-watch/codex_cache.py`、`hud.js` | Codex 統計與 HUD |
 | `hermes-cache-watch/hermes_cache.py`、`hud.js`、`launch-hermes-hud.js`、`live-quota.js` | Hermes 統計、HUD 與 Codex 額度查詢 |
+| `shared/cdp-owner.js`、`shared/Verify-CdpOwner.ps1`、`shared/mac-app.js` | CDP 埠擁有者檢查（Windows／Linux／macOS）與 macOS App 路徑解析 |
+| `*/launch-*.vbs`、`*/launch-*.command` | Windows／macOS 按兩下啟動檔 |
 | `codex-cache-watch/SafeClose-Codex.ps1` | **高風險** Windows 行程關閉 |
 | `tests/` | 合成資料與回歸測試 |
 | `.github/workflows/` | CI 與 prerelease |
@@ -38,4 +40,4 @@ rg -n -C 3 -F 'RetrieveUserQuotaSummary' agy-cache-watch antigravity-zh-tw
 - `python3 -I codex-cache-watch/codex_cache.py --selftest`
 - `python3 -I hermes-cache-watch/hermes_cache.py --selftest`
 - `node --test`
-- Codespaces 是 Linux，**不能**替代 Windows 的 VBS、CDP、SafeClose 真機驗收；Stable 必須遵守 `docs/RELEASE_CHECKLIST.md`。
+- Codespaces 是 Linux，**不能**替代 Windows 的 VBS、CDP、SafeClose 真機驗收，也不能替代 macOS 的 `.command`、`lsof` 擁有者檢查與 CDP 真機驗收；Stable 必須遵守 `docs/RELEASE_CHECKLIST.md`。

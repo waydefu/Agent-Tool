@@ -45,8 +45,33 @@ jobs:
           node --check shared/app-launch.js
           node --check shared/cdp-owner.js
           node --check shared/cdp-session.js
+          node --check shared/mac-app.js
           node --test
           node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
+
+  validate-macos:
+    name: validate-macos
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: macOS Python / JavaScript / locale（含真實 lsof 的 CDP 擁有者測試；不啟動桌面 App）
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+          python -I agy-cache-watch/agy_cache.py --selftest
+          python -I codex-cache-watch/codex_cache.py --selftest
+          python -I hermes-cache-watch/hermes_cache.py --selftest
+          node --test
+          node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
+      - name: macOS .command 啟動檔語法檢查
+        run: |
+          for f in antigravity-zh-tw/*.command codex-cache-watch/*.command; do bash -n "$f"; done
 
   validate-windows:
     name: validate-windows

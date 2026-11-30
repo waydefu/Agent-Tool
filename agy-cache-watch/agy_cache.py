@@ -14,7 +14,7 @@
   python -I agy_cache.py --watch 30   每 30 秒列出最新對話的新呼叫（Ctrl+C 結束）
   python -I agy_cache.py --selftest
 """
-import argparse, glob, os, sqlite3, sys, time
+import argparse, glob, os, sqlite3, subprocess, sys, time
 from collections import defaultdict
 from pathlib import Path
 
@@ -498,6 +498,9 @@ if __name__ == "__main__":
         path = html_report_en(a.days, a.every) if a.lang == "en" else html_report(a.days, a.every)
         if hasattr(os, "startfile"):
             os.startfile(path)
+            print("已開啟", path)
+        elif sys.platform == "darwin":
+            subprocess.run(["/usr/bin/open", path], check=False)
             print("已開啟", path)
         else:
             print("已產生", path)

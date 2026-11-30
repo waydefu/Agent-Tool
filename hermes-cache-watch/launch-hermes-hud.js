@@ -7,6 +7,7 @@ const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { queryQuota, createQuotaPoller } = require('./live-quota');
 
 const PORT = 9346;
@@ -14,6 +15,7 @@ const OWNER_TTL_MS = 300000;
 const ensureOwner = createOwnerGuard('hermes', PORT, undefined, undefined, OWNER_TTL_MS);
 const LANG = process.argv.includes('--lang=en') || process.env.AGENT_TOOL_LANG === 'en' ? 'en' : 'zh-TW';
 const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 const LOG = path.join(__dirname, 'launch-hermes-hud.log');
 const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
 
@@ -22,6 +24,7 @@ const PY = path.join(__dirname, 'hermes_cache.py');
 const hud = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + (fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '');
 
 function resolveExe() {
+  if (IS_MAC) return resolveMacExe('hermes');
   if (!IS_WIN) {
     if (process.env.AGENT_TOOL_HERMES_EXE) return process.env.AGENT_TOOL_HERMES_EXE;
     const rel = '/usr/local/lib/hermes-agent/apps/desktop/release';
@@ -34,6 +37,7 @@ function resolveExe() {
 }
 
 function isHermesRunning() {
+  if (IS_MAC) return macAppRunning(resolveExe());
   if (!IS_WIN) {
     return procArgvs().some((a) => path.basename(a[0] || '') === 'Hermes' && !a.some((x) => x.startsWith('--type=')));
   }
@@ -49,7 +53,9 @@ function warnAlreadyRunning() {
   const msg = LANG === 'en'
     ? `Hermes is already running without debugging port ${PORT}, so the usage HUD cannot attach. Close Hermes, then start it again from this launcher.`
     : `Hermes 已經在執行，但沒有開啟除錯埠 ${PORT}，額度與快取面板無法掛上。請先關閉 Hermes，再從這個捷徑重新開啟。`;
-  if (!IS_WIN) {
+  if (IS_MAC) {
+    macDialog('Hermes HUD', msg);
+  } else if (!IS_WIN) {
     try { execFileSync('zenity', ['--info', '--no-wrap', '--title=Hermes HUD', `--text=${msg}`]); } catch {}
   } else {
     log(msg);
@@ -86,7 +92,7 @@ function isMainPage(t) {
         ws.username || ws.password || !/^\/devtools\/page\/[A-Za-z0-9-]+$/.test(ws.pathname)) return false;
     const u = new URL(t.url || '');
     if (u.protocol === 'hermes:') return true;
-    if (u.protocol === 'file:') return /\/(?:hermes-agent\/apps\/desktop|Hermes)\//i.test(u.pathname) && /\/index\.html$/i.test(u.pathname);
+    if (u.protocol === 'file:') return /\/(?:hermes-agent\/apps\/desktop|Hermes(?:\.app)?)\//i.test(u.pathname) && /\/index\.html$/i.test(u.pathname);
     return (u.protocol === 'http:' || u.protocol === 'https:') && ['localhost', '127.0.0.1'].includes(u.hostname);
   } catch { return false; }
 }
@@ -110,6 +116,13 @@ function isMainPage(t) {
       process.exit(0);
     }
     const exe = resolveExe();
+    if (IS_MAC && !exe) {
+      log('Hermes.app not found in /Applications or ~/Applications; set AGENT_TOOL_HERMES_EXE');
+      macDialog('Hermes HUD', LANG === 'en'
+        ? 'Hermes.app was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_HERMES_EXE.'
+        : '在 /Applications 或 ~/Applications 找不到 Hermes.app。請把 App 移到那裡，或設定 AGENT_TOOL_HERMES_EXE。');
+      process.exit(1);
+    }
     log(`starting Hermes with local debug port ${PORT}`);
     try {
       const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore', windowsHide: false });
@@ -133,7 +146,9 @@ function isMainPage(t) {
   let seen = false;
   let tick = 0;
   let lastCache = null, lastQuota = null;
-  const codex = !IS_WIN && fs.existsSync('/usr/lib/chatgpt/resources/codex') ? '/usr/lib/chatgpt/resources/codex' : (IS_WIN ? 'codex.exe' : 'codex');
+  // App 內附的 codex CLI：Linux .deb 與 macOS Codex.app；找不到就用 PATH。
+  const bundledCodex = ['/usr/lib/chatgpt/resources/codex', '/Applications/Codex.app/Contents/Resources/codex'].find((p) => !IS_WIN && fs.existsSync(p));
+  const codex = bundledCodex || (IS_WIN ? 'codex.exe' : 'codex');
   const quotaPoller = createQuotaPoller(() => queryQuota(codex));
   for (;;) {
     try {

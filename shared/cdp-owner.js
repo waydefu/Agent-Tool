@@ -1,9 +1,11 @@
 'use strict';
 // Fail-closed check for the process owning the CDP TCP listener.
-// Windows: PowerShell maps the listener to its executable. Linux: see linuxOwnerOk.
+// Windows: PowerShell maps the listener to its executable. macOS: lsof does the same (shared/mac-app.js).
+// Linux: see linuxOwnerOk.
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { macOwnerOk } = require('./mac-app');
 
 // argv[0] basename of each app's Electron main process on Linux.
 const LINUX_BINARIES = { antigravity: /^antigravity$/, codex: /^ChatGPT$/, hermes: /^Hermes$/ };
@@ -46,6 +48,8 @@ function createOwnerGuard(app, port, execute = execFileSync, clock = Date.now, t
     try {
       if (platform === 'linux') {
         if (!linuxOwnerOk(app, port, listArgvs())) throw new Error('No matching app process');
+      } else if (platform === 'darwin') {
+        if (!macOwnerOk(app, port, execute)) throw new Error('Listener is not the expected app');
       } else {
         const output = execute('powershell.exe', [
           '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
