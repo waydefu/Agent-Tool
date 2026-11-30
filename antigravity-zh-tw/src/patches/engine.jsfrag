@@ -53,6 +53,20 @@ const agSkipSelector = [
     '.xterm',
 ].join(',');
 
+// 動態規則（regex pattern）含自由文字擷取（例如 "Connected to (.+)"），
+// 只適合 UI 標籤；對話／Markdown 內容的文字不得被 pattern 改寫。
+// 精確字典命中不受影響。
+const agProseTags = new Set(['P', 'LI', 'BLOCKQUOTE', 'DD', 'TD', 'TH', 'EM', 'STRONG', 'B', 'I', 'DEL', 'FIGCAPTION']);
+const agContentSelector = [
+    '.markdown',
+    '.prose',
+    '[class*="markdown"]',
+    '[class*="prose"]',
+    '[data-message-author-role]',
+    '[data-message-id]',
+    '[role="article"]',
+].join(',');
+
 /**
  * Expand {n} placeholders in a template using regex capture groups.
  *
@@ -131,7 +145,7 @@ function agSplitTrailingPunctuation(trimmed) {
     return { core: match[1].trim(), punctuation: match[2] };
 }
 
-function hasTranslation(trimmed) {
+function hasTranslation(trimmed, allowPatterns = true) {
     if (agLookup(trimmed)) {
         return true;
     }
@@ -139,10 +153,10 @@ function hasTranslation(trimmed) {
     if (split && agText.has(split.core)) {
         return true;
     }
-    return agMatchPattern(trimmed) !== null;
+    return allowPatterns && agMatchPattern(trimmed) !== null;
 }
 
-function translateString(value) {
+function translateString(value, allowPatterns = true) {
     if (typeof value !== 'string') {
         return value;
     }
@@ -153,12 +167,14 @@ function translateString(value) {
 
     const direct = agLookup(trimmed);
     if (direct) {
-        return value.replace(trimmed, direct);
+        return value.replace(trimmed, () => direct);
     }
 
-    const matched = agMatchPattern(trimmed);
+    const matched = allowPatterns ? agMatchPattern(trimmed) : null;
     if (matched) {
-        return value.replace(trimmed, agFormat(matched.rule.template, matched.match, matched.rule));
+        // 函式替換：避免擷取文字中的 $&、$`、$'、$$ 被 String.replace 展開。
+        const formatted = agFormat(matched.rule.template, matched.match, matched.rule);
+        return value.replace(trimmed, () => formatted);
     }
 
     // Dictionary hit with trailing punctuation: localize the punctuation too,
@@ -174,9 +190,9 @@ function translateString(value) {
                 }
             }
             if (agPunctuationSkip.some((suffix) => translated.endsWith(suffix))) {
-                return value.replace(trimmed, translated);
+                return value.replace(trimmed, () => translated);
             }
-            return value.replace(trimmed, translated + punctuation);
+            return value.replace(trimmed, () => translated + punctuation);
         }
     }
     return value;
@@ -189,6 +205,16 @@ function translateString(value) {
 function isSkippableElement(element) {
     return Boolean(element?.closest?.(agSkipSelector));
 }
+// 是否允許以 pattern 翻譯此文字節點：僅限 UI 標籤，排除對話／Markdown 內容。
+function agPatternsAllowed(parent) {
+    if (agExactTextTags.has(parent.tagName)) {
+        return true;
+    }
+    if (agProseTags.has(parent.tagName) || parent.closest?.(agContentSelector)) {
+        return false;
+    }
+    return true;
+}
 function shouldTranslateTextNode(node) {
     const parent = node.parentElement;
     if (!parent || isSkippableElement(parent)) {
@@ -198,15 +224,8 @@ function shouldTranslateTextNode(node) {
         return false;
     }
     const trimmed = node.nodeValue?.trim();
-    if (!trimmed || !hasTranslation(trimmed)) {
+    if (!trimmed || !hasTranslation(trimmed, agPatternsAllowed(parent))) {
         return false;
-    }
-    if (agExactTextTags.has(parent.tagName)) {
-        return true;
-    }
-    const role = parent.getAttribute('role');
-    if (role && /^(button|menuitem|tab|option|checkbox|radio|switch|heading|link|alert|status)$/.test(role)) {
-        return true;
     }
     return true;
 }
@@ -236,7 +255,7 @@ function translateNode(root) {
     }
     if (root.nodeType === Node.TEXT_NODE) {
         if (shouldTranslateTextNode(root)) {
-            const next = translateString(root.nodeValue);
+            const next = translateString(root.nodeValue, agPatternsAllowed(root.parentElement));
             if (next !== root.nodeValue) {
                 root.nodeValue = next;
             }
@@ -268,7 +287,7 @@ function translateNode(root) {
     while (node) {
         if (node.nodeType === Node.TEXT_NODE) {
             if (shouldTranslateTextNode(node)) {
-                const next = translateString(node.nodeValue);
+                const next = translateString(node.nodeValue, agPatternsAllowed(node.parentElement));
                 if (next !== node.nodeValue) {
                     node.nodeValue = next;
                 }

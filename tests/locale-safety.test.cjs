@@ -45,3 +45,56 @@ test('merging invalid translations never overwrites the working dictionary', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// 在最小 DOM 替身中執行 engine.jsfrag，驗證翻譯引擎行為。
+function loadEngine() {
+  const vm = require('node:vm');
+  const code = locale.buildPreloadFragment(locale.loadLocale('zh-TW'));
+  const makeEl = (tagName, attrs = {}, parent = null) => ({
+    tagName, parentElement: parent,
+    getAttribute: (k) => attrs[k] ?? null,
+    hasAttribute: (k) => k in attrs,
+    closest(sel) {
+      const classes = (attrs.class || '').split(/\s+/);
+      const wanted = sel.split(',').map((s) => s.trim());
+      for (let e = this; e; e = e.parentElement) {
+        if (wanted.some((w) => w === e.tagName.toLowerCase() || (w.startsWith('.') && (e._classes || []).includes(w.slice(1))))) return e;
+      }
+      return null;
+    },
+  });
+  const documentStub = { readyState: 'complete', documentElement: { setAttribute() {} }, addEventListener() {}, getElementById: () => null };
+  const windowStub = {};
+  const context = {
+    window: windowStub, document: documentStub, Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 }, MutationObserver: class { observe() {} disconnect() {} },
+    setTimeout() {}, console,
+  };
+  documentStub.createTreeWalker = () => ({ nextNode: () => null });
+  vm.runInNewContext(code, context, { timeout: 2000 });
+  return { window: windowStub, makeEl };
+}
+
+test('translateString does not expand $-sequences from captured text', () => {
+  const { window } = loadEngine();
+  for (const tail of ['$&', '$`', "$'", '$$', 'a $& b $` c $\' d $$ e']) {
+    assert.equal(window.__agTranslateString(`Command: echo ${tail} done`), `指令：echo ${tail} done`);
+  }
+});
+
+test('regex patterns never rewrite chat/markdown text, but UI labels still translate', () => {
+  const { window, makeEl } = loadEngine();
+  const text = (parent, value) => {
+    const node = { nodeType: 3, nodeValue: value, parentElement: parent };
+    window.__agTranslateNode(node);
+    return node.nodeValue;
+  };
+  const message = 'Connected to the database successfully';
+  const container = makeEl('DIV');
+  container._classes = ['markdown'];
+  assert.equal(text(makeEl('P'), message), message);
+  assert.equal(text(makeEl('LI'), message), message);
+  assert.equal(text(makeEl('SPAN', {}, container), message), message);
+  assert.notEqual(text(makeEl('BUTTON'), 'Connected to devbox'), 'Connected to devbox');
+  assert.notEqual(text(makeEl('SPAN'), 'Connected to devbox'), 'Connected to devbox');
+});
