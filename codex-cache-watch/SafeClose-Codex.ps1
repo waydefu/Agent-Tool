@@ -122,13 +122,34 @@ if ($DryRun) {
     return
 }
 
+# 記錄要處理的行程快照（建立時間與執行檔路徑），供終止前重新驗證，避免 PID 被重用後誤殺無關行程
+$killSnapshot = @{}
+foreach ($id in $killIds) {
+    $snap = $byId[[int]$id]
+    if ($snap) { $killSnapshot[[int]$id] = @{ Created = $snap.CreationDate; Path = [string]$snap.ExecutablePath } }
+}
+
+# 與快照比對：同一 PID 必須仍是同一個行程（建立時間誤差 2 秒內，且執行檔路徑相同）
+function Test-SameProcess($proc, $snap) {
+    if (-not $proc -or -not $snap -or -not $snap.Created) { return $false }
+    try { $started = $proc.StartTime } catch { return $false }
+    if ([math]::Abs(($started - $snap.Created).TotalSeconds) -gt 2) { return $false }
+    if ($snap.Path) {
+        $currentPath = ''
+        try { $currentPath = [string]$proc.Path } catch { return $false }
+        if ($currentPath -ne $snap.Path) { return $false }
+    }
+    return $true
+}
+
 # 1. 先嘗試請求 ChatGPT 主視窗優雅關閉，讓 SQLite WAL 與視窗狀態正常落盤
-$mainWins = @(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+#    只處理已通過 Codex 路徑白名單的根行程，不碰其他同名 ChatGPT 行程
+$mainWins = @(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $rootIds.Contains([int]$_.Id) -and (Test-SameProcess $_ $killSnapshot[[int]$_.Id]) })
 foreach ($w in $mainWins) { [void]$w.CloseMainWindow() }
 if ($mainWins.Count -gt 0) { Start-Sleep -Milliseconds 1200 }
 
-# 2. 清理所有殘留的 Codex 專屬行程
-$remaining = @(Get-Process -Id ([int[]]@($killIds)) -ErrorAction SilentlyContinue)
+# 2. 清理所有殘留的 Codex 專屬行程（終止前重新驗證 PID 仍是原行程）
+$remaining = @(Get-Process -Id ([int[]]@($killIds)) -ErrorAction SilentlyContinue | Where-Object { Test-SameProcess $_ $killSnapshot[[int]$_.Id] })
 if ($remaining) {
     $remaining | Stop-Process -Force -ErrorAction SilentlyContinue
 }
