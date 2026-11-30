@@ -13,7 +13,7 @@ node --test tests/launcher-targets.test.cjs
 node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
 ```
 
-GitHub Actions 的 `CI` 工作流程在 Linux 與 Windows Runner 執行檢查；Windows Runner 會額外**解析** PowerShell 腳本，**不執行**關閉應用程式。
+GitHub Actions 的 `CI` 工作流程在 Linux、Windows 與 macOS Runner 執行檢查；Windows Runner 會額外**解析** PowerShell 腳本，**不執行**關閉應用程式。macOS Runner 會用真正的 `lsof` 對測試行程自己開的監聽埠驗證擁有者查詢（`tests/mac-app.test.cjs`），但**不啟動**任何桌面 App。
 
 ## 尚需 Windows 實際桌面環境驗證
 
@@ -22,6 +22,16 @@ GitHub Actions 的 `CI` 工作流程在 Linux 與 Windows Runner 執行檢查；
 - Hermes：HUD 顯示、Codex 額度（五小時／每週，已過期者標示「已重置」）、`--days 0` 全部歷史、重載與關閉（Windows 尚未實測）。
 - 安全負面測試：除錯埠不可由非本機存取；不注入陌生網頁；`SafeClose-Codex.ps1 -DryRun` 不列出其他 AI 工具及無關行程。
 - Windows 10/11、不同 Node 22+ / Python 3.x 和不同桌面版本的相容性紀錄。
+
+## 尚需 macOS 實際桌面環境驗證
+
+macOS 支援目前**完全沒有真機驗收**，以下項目都還要在實際的 Mac（Apple Silicon 與 Intel）上確認：
+
+- `.command` 按兩下啟動（含 Gatekeeper 提示）、終端機視窗關閉後啟動器仍在執行、App 關閉後啟動器退出。
+- `Antigravity.app`、`ChatGPT.app`（或舊的 `Codex.app`）、`Hermes.app` 的實際 bundle 名稱與主執行檔能被找到；原生 ChatGPT Classic 被略過。
+- 帶 `--remote-debugging-port` 啟動後繁中注入與三個 HUD 顯示、重載後恢復、HUD 不遮住視窗內容。
+- 擁有者檢查：正常 App 通過；由其他程式先佔用除錯埠時拒絕注入。
+- App 已在沒有除錯埠的狀態下執行時的提示對話框；`--html` 以 `open` 開啟報表。
 
 CI 通過只代表程式契約與基礎語法通過，不代表實機驗收通過。
 

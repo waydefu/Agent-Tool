@@ -4,7 +4,8 @@
 
 - [ ] 於 GitHub Settings → Rules → Rulesets 啟用適用 `refs/tags/v*` 的 **Tag Ruleset**，限制未授權建立、更新、刪除發布標籤；維護者需確認可行的正式發布權限。Tag 的 main 祖先檢查不能取代標籤權限控制。
 
-- [ ] GitHub Actions `validate-linux` 與 `validate-windows` 全部通過
+- [ ] GitHub Actions `validate-linux`、`validate-windows` 與 `validate-macos` 全部通過
+- [ ] macOS 支援於實際 Mac 完成 [TESTING](TESTING.md) 的 macOS 驗收項目；未完成前維持標示「實驗性」
 - [ ] 在實際 Windows 10/11 與指定桌面版本完成功能／負面測試（參照 [TESTING](TESTING.md)），包含繁中／英文 HUD 及兩種捷徑
 - [ ] Hermes HUD（`hermes-cache-watch/`）於 Windows 真機驗收：HUD 顯示、額度與已重置標示、`--days 0`（目前未實測）
 - [ ] 確認 CDP 綁定僅本機且注入目標正確，關閉流程不誤殺其他行程

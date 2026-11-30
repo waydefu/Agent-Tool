@@ -1,0 +1,2 @@
+# macOS 的 .command 啟動檔必須維持 LF，否則 bash 無法執行（Windows 簽出與 git archive 也一樣）。
+*.command text eol=lf

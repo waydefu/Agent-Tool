@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/waydefu/Agent-Tool/actions/workflows/ci.yml/badge.svg)](https://github.com/waydefu/Agent-Tool/actions/workflows/ci.yml)
 
-給 Windows 上的 Google Antigravity、ChatGPT 與 Codex 桌面使用者的社群工具，提供繁體中文介面、模型額度與 Token 用量觀察。
+給 Windows（另有實驗性的 macOS 與 Linux 支援）上的 Google Antigravity、ChatGPT 與 Codex 桌面使用者的社群工具，提供繁體中文介面、模型額度與 Token 用量觀察。
 
 | 工具 | 功能 |
 |---|---|
@@ -20,12 +20,29 @@
 ## 快速開始
 
 1. 用 GitHub 的 **Code → Download ZIP** 下載並解壓縮。三個工具資料夾請保持在同一層，方便繁中啟動器找到 Antigravity 面板。
-2. 準備 Windows、Node.js 22 以上與 Python 3。只看終端機用量時，直接在對應工具資料夾執行 `python agy_cache.py` 或 `python codex_cache.py`。
+2. 準備 Windows、Node.js 22 以上與 Python 3（macOS 請看下方「macOS 桌面版」，Linux 請看「Linux 桌面版」）。只看終端機用量時，直接在對應工具資料夾執行 `python agy_cache.py` 或 `python codex_cache.py`。
 3. 需要桌面介面時，依下方各工具的「使用」段落建立捷徑。設定前先完全關閉已經開啟的桌面程式。
 
 這是獨立社群專案，**不是 Google 或 OpenAI 官方工具**。目前提供的是需要 Node.js 與 Python 的原始碼／腳本，**不是一鍵安裝程式**。桌面程式更新後，介面或本機資料格式可能改變。Antigravity 的繁中啟動器依 App 2.33 說明，其他版本的相容性需另行確認。
 
 **驗證狀態：** 自動化測試和 Windows 桌面實機驗收是不同層級。請先參閱 [測試範圍](docs/TESTING.md) 與 [安全稽核](docs/SECURITY_AUDIT.md)；在完成實機驗收之前，不宣稱全面相容或正式穩定。
+
+## macOS 桌面版（實驗性，尚未真機驗收）
+
+三個啟動器都能在 macOS 執行，注入的繁中介面與面板和 Windows 版相同。需要 Node.js 22 以上與 `python3`，App 請放在 `/Applications` 或 `~/Applications`。**這部分是在 Linux 上開發的，目前只有自動化測試，還沒有在實際的 Mac 上驗收。**
+
+| 用途 | 繁體中文 | 英文 |
+|---|---|---|
+| Antigravity 繁中介面＋面板 | `antigravity-zh-tw/launch-zh-tw.command` | `antigravity-zh-tw/launch-en.command` |
+| ChatGPT／Codex 面板 | `codex-cache-watch/launch-codex-hud.command` | `codex-cache-watch/launch-codex-hud-en.command` |
+
+- **啟動方式**：在 Finder 按兩下 `.command`（等同 Windows 的 `.vbs`，啟動後終端機視窗可以關掉），或在終端機執行 `node antigravity-zh-tw/launch-zh-tw.js`、`node codex-cache-watch/launch-codex-hud.js`、`node hermes-cache-watch/launch-hermes-hud.js`。和 Windows 一樣，App 已經開著時要先完全結束（⌘Q）再從啟動器開。
+- **Gatekeeper**：從 ZIP 解壓的 `.command` 第一次會被擋下（「Apple 無法驗證…」）。按「完成」後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`，或到「系統設定 → 隱私權與安全性」按「仍要打開」。新版 macOS 已不能用右鍵 →「打開」略過。
+- **App 位置**：自動尋找 `Antigravity.app`、`ChatGPT.app`（2026 年 7 月起 Codex 已併入 ChatGPT 桌面版；較舊的安裝可能仍叫 `Codex.app`）、`Hermes.app`。放在其他位置時，用 `AGENT_TOOL_ANTIGRAVITY_EXE`／`AGENT_TOOL_CHATGPT_EXE`／`AGENT_TOOL_HERMES_EXE` 指向 `.app` 或其中的主執行檔。舊的原生版（ChatGPT Classic，非 Electron）沒有除錯埠，面板掛不上，會被略過。
+- **除錯埠擁有者檢查**：用 `/usr/sbin/lsof` 找出監聽埠的行程、確認只綁 `127.0.0.1`／`::1`，再核對該行程的執行檔位於上述 App bundle 的 `Contents/MacOS`；不符就拒絕注入。
+- **沒有 SafeClose**：ChatGPT／Codex 或 Hermes 已在沒有除錯埠的狀態下執行時，只會跳出提示請你先結束再重開，不會替你關閉。
+- **預期限制**：macOS 最上方的原生選單列不是網頁內容，不會被翻譯；字典以 Windows 版字串為準，含 ⌘ 快捷鍵的字串可能維持英文；面板位置尚未在 Mac 視窗上確認。
+- `python3 agy_cache.py --html`／`python3 codex_cache.py --html` 會用 `open` 開啟報表。
 
 ## Linux 桌面版（實驗性）
 
@@ -44,7 +61,7 @@ node codex-cache-watch/launch-codex-hud.js
 
 ## Hermes 用量面板
 
-執行 `node hermes-cache-watch/launch-hermes-hud.js`。Hermes 快取統計約每 30 秒更新；Codex 額度透過 `codex app-server` 的 `account/rateLimits/read` 約每 60 秒查詢，查完即結束查詢行程。需要已安裝且登入的 Codex；Linux 優先使用 `/usr/lib/chatgpt/resources/codex`，否則使用 PATH 中的 `codex`（Windows 使用 `codex.exe`）。額度查詢明確停用名為 `hybrid2` 的 MCP 伺服器；若查詢失敗會標示「過期」或「不可用」並延後重試，不以重置時間推測 100%。Windows 尚未實機驗證。
+執行 `node hermes-cache-watch/launch-hermes-hud.js`。Hermes 快取統計約每 30 秒更新；Codex 額度透過 `codex app-server` 的 `account/rateLimits/read` 約每 60 秒查詢，查完即結束查詢行程。需要已安裝且登入的 Codex；Linux 優先使用 `/usr/lib/chatgpt/resources/codex`、macOS 優先使用 `/Applications/ChatGPT.app/Contents/Resources/codex`（或 `Codex.app`），否則使用 PATH 中的 `codex`（Windows 使用 `codex.exe`）。額度查詢明確停用名為 `hybrid2` 的 MCP 伺服器；若查詢失敗會標示「過期」或「不可用」並延後重試，不以重置時間推測 100%。Windows 與 macOS 尚未實機驗證。
 
 ## 社群協作與安全
 
@@ -58,7 +75,7 @@ node codex-cache-watch/launch-codex-hud.js
 
 ## 問題回報
 
-請在 [GitHub Issues](https://github.com/waydefu/Agent-Tool/issues) 附上工具名稱、桌面程式與 Windows 版本、重現步驟和預期結果。分享截圖或錯誤訊息前，請遮蔽帳號、對話內容、權杖及個人路徑。請勿上傳原始工作階段紀錄、資料庫或完整用量報表。
+請在 [GitHub Issues](https://github.com/waydefu/Agent-Tool/issues) 附上工具名稱、桌面程式與作業系統（Windows／macOS／Linux）版本、重現步驟和預期結果。分享截圖或錯誤訊息前，請遮蔽帳號、對話內容、權杖及個人路徑。請勿上傳原始工作階段紀錄、資料庫或完整用量報表。
 
 ## 授權與來源
 
