@@ -6,10 +6,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 // `env` 可指向 .app bundle 或 bundle 內的主執行檔；未設定時只找 /Applications 與 ~/Applications。
-// 原生（非 Electron）的 ChatGPT.app 沒有除錯埠，resolveMacExe 會以 Electron Framework 是否存在來略過它。
+// 2026-07 起 Codex 桌面版併入 ChatGPT 桌面版：bundle 多為 ChatGPT.app（舊安裝可能仍叫 Codex.app），主執行檔為 ChatGPT。
+// 舊的原生版（ChatGPT Classic）不是 Electron、沒有除錯埠，resolveMacExe 以 Electron Framework 是否存在來略過它。
 const MAC_APPS = {
   antigravity: { bundles: ['Antigravity.app'], env: 'AGENT_TOOL_ANTIGRAVITY_EXE' },
-  codex: { bundles: ['Codex.app', 'ChatGPT.app'], env: 'AGENT_TOOL_CHATGPT_EXE' },
+  codex: { bundles: ['ChatGPT.app', 'Codex.app'], env: 'AGENT_TOOL_CHATGPT_EXE' },
   hermes: { bundles: ['Hermes.app'], env: 'AGENT_TOOL_HERMES_EXE' },
 };
 const EXEC_OPTS = { encoding: 'utf8', timeout: 10000, maxBuffer: 4 * 1024 * 1024 };

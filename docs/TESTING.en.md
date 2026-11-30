@@ -29,7 +29,7 @@ GitHub Actions runs tests on Linux, Windows and macOS. On Windows, the PowerShel
 macOS support has **no real-machine acceptance so far**. On an actual Mac (Apple Silicon and Intel), verify:
 
 - Double-clicking each `.command` (including the Gatekeeper prompt), the launcher surviving the Terminal window being closed, and exiting after the app quits.
-- The real bundle names and main executables of `Antigravity.app`, `Codex.app` and `Hermes.app` are found; the native `ChatGPT.app` is skipped.
+- The real bundle names and main executables of `Antigravity.app`, `ChatGPT.app` (or an older `Codex.app`) and `Hermes.app` are found; the native ChatGPT Classic is skipped.
 - zh-TW injection and all three HUDs after launch with `--remote-debugging-port`, recovery after reload, and HUD placement.
 - Owner check: the genuine app passes; injection is refused when another program holds the debug port first.
 - The dialog shown when the app is already running without the debug port; `--html` opening the report through `open`.

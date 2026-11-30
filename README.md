@@ -37,8 +37,8 @@
 | ChatGPT／Codex 面板 | `codex-cache-watch/launch-codex-hud.command` | `codex-cache-watch/launch-codex-hud-en.command` |
 
 - **啟動方式**：在 Finder 按兩下 `.command`（等同 Windows 的 `.vbs`，啟動後終端機視窗可以關掉），或在終端機執行 `node antigravity-zh-tw/launch-zh-tw.js`、`node codex-cache-watch/launch-codex-hud.js`、`node hermes-cache-watch/launch-hermes-hud.js`。和 Windows 一樣，App 已經開著時要先完全結束（⌘Q）再從啟動器開。
-- **Gatekeeper**：從 ZIP 解壓的 `.command` 第一次可能被擋下。請按右鍵 →「打開」，或執行 `xattr -dr com.apple.quarantine <解壓資料夾>`。
-- **App 位置**：自動尋找 `Antigravity.app`、`Codex.app`、`Hermes.app`。放在其他位置時，用 `AGENT_TOOL_ANTIGRAVITY_EXE`／`AGENT_TOOL_CHATGPT_EXE`／`AGENT_TOOL_HERMES_EXE` 指向 `.app` 或其中的主執行檔。原生（非 Electron）的 `ChatGPT.app` 沒有除錯埠，面板掛不上，會被略過。
+- **Gatekeeper**：從 ZIP 解壓的 `.command` 第一次會被擋下（「Apple 無法驗證…」）。按「完成」後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`，或到「系統設定 → 隱私權與安全性」按「仍要打開」。新版 macOS 已不能用右鍵 →「打開」略過。
+- **App 位置**：自動尋找 `Antigravity.app`、`ChatGPT.app`（2026 年 7 月起 Codex 已併入 ChatGPT 桌面版；較舊的安裝可能仍叫 `Codex.app`）、`Hermes.app`。放在其他位置時，用 `AGENT_TOOL_ANTIGRAVITY_EXE`／`AGENT_TOOL_CHATGPT_EXE`／`AGENT_TOOL_HERMES_EXE` 指向 `.app` 或其中的主執行檔。舊的原生版（ChatGPT Classic，非 Electron）沒有除錯埠，面板掛不上，會被略過。
 - **除錯埠擁有者檢查**：用 `/usr/sbin/lsof` 找出監聽埠的行程、確認只綁 `127.0.0.1`／`::1`，再核對該行程的執行檔位於上述 App bundle 的 `Contents/MacOS`；不符就拒絕注入。
 - **沒有 SafeClose**：ChatGPT／Codex 或 Hermes 已在沒有除錯埠的狀態下執行時，只會跳出提示請你先結束再重開，不會替你關閉。
 - **預期限制**：macOS 最上方的原生選單列不是網頁內容，不會被翻譯；字典以 Windows 版字串為準，含 ⌘ 快捷鍵的字串可能維持英文；面板位置尚未在 Mac 視窗上確認。
@@ -61,7 +61,7 @@ node codex-cache-watch/launch-codex-hud.js
 
 ## Hermes 用量面板
 
-執行 `node hermes-cache-watch/launch-hermes-hud.js`。Hermes 快取統計約每 30 秒更新；Codex 額度透過 `codex app-server` 的 `account/rateLimits/read` 約每 60 秒查詢，查完即結束查詢行程。需要已安裝且登入的 Codex；Linux 優先使用 `/usr/lib/chatgpt/resources/codex`、macOS 優先使用 `/Applications/Codex.app/Contents/Resources/codex`，否則使用 PATH 中的 `codex`（Windows 使用 `codex.exe`）。額度查詢明確停用名為 `hybrid2` 的 MCP 伺服器；若查詢失敗會標示「過期」或「不可用」並延後重試，不以重置時間推測 100%。Windows 與 macOS 尚未實機驗證。
+執行 `node hermes-cache-watch/launch-hermes-hud.js`。Hermes 快取統計約每 30 秒更新；Codex 額度透過 `codex app-server` 的 `account/rateLimits/read` 約每 60 秒查詢，查完即結束查詢行程。需要已安裝且登入的 Codex；Linux 優先使用 `/usr/lib/chatgpt/resources/codex`、macOS 優先使用 `/Applications/ChatGPT.app/Contents/Resources/codex`（或 `Codex.app`），否則使用 PATH 中的 `codex`（Windows 使用 `codex.exe`）。額度查詢明確停用名為 `hybrid2` 的 MCP 伺服器；若查詢失敗會標示「過期」或「不可用」並延後重試，不以重置時間推測 100%。Windows 與 macOS 尚未實機驗證。
 
 ## 社群協作與安全
 

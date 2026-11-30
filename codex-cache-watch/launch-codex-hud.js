@@ -186,10 +186,10 @@ function isMainPage(t) {
     }
     const exe = resolveExe();
     if (IS_MAC && !exe) {
-      log('Codex.app (Electron) not found in /Applications or ~/Applications; set AGENT_TOOL_CHATGPT_EXE');
+      log('ChatGPT.app / Codex.app (Electron) not found in /Applications or ~/Applications; set AGENT_TOOL_CHATGPT_EXE');
       macDialog('ChatGPT / Codex HUD', LANG === 'en'
-        ? 'The Codex desktop app (Codex.app) was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_CHATGPT_EXE.'
-        : '在 /Applications 或 ~/Applications 找不到 Codex 桌面版（Codex.app）。請把 App 移到那裡，或設定 AGENT_TOOL_CHATGPT_EXE。');
+        ? 'The ChatGPT desktop app with Codex (ChatGPT.app, or an older Codex.app) was not found in /Applications or ~/Applications. ChatGPT Classic is not supported. Move the app there, or set AGENT_TOOL_CHATGPT_EXE.'
+        : '在 /Applications 或 ~/Applications 找不到內建 Codex 的 ChatGPT 桌面版（ChatGPT.app，或較舊的 Codex.app）；不支援 ChatGPT Classic。請把 App 移到那裡，或設定 AGENT_TOOL_CHATGPT_EXE。');
       process.exit(1);
     }
     log(`starting ChatGPT/Codex with local debug port ${PORT}`);

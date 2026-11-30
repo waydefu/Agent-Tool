@@ -28,7 +28,7 @@ GitHub Actions 的 `CI` 工作流程在 Linux、Windows 與 macOS Runner 執行�
 macOS 支援目前**完全沒有真機驗收**，以下項目都還要在實際的 Mac（Apple Silicon 與 Intel）上確認：
 
 - `.command` 按兩下啟動（含 Gatekeeper 提示）、終端機視窗關閉後啟動器仍在執行、App 關閉後啟動器退出。
-- `Antigravity.app`、`Codex.app`、`Hermes.app` 的實際 bundle 名稱與主執行檔能被找到；原生 `ChatGPT.app` 被略過。
+- `Antigravity.app`、`ChatGPT.app`（或舊的 `Codex.app`）、`Hermes.app` 的實際 bundle 名稱與主執行檔能被找到；原生 ChatGPT Classic 被略過。
 - 帶 `--remote-debugging-port` 啟動後繁中注入與三個 HUD 顯示、重載後恢復、HUD 不遮住視窗內容。
 - 擁有者檢查：正常 App 通過；由其他程式先佔用除錯埠時拒絕注入。
 - App 已在沒有除錯埠的狀態下執行時的提示對話框；`--html` 以 `open` 開啟報表。

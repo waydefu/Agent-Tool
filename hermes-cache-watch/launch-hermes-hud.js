@@ -146,8 +146,8 @@ function isMainPage(t) {
   let seen = false;
   let tick = 0;
   let lastCache = null, lastQuota = null;
-  // App 內附的 codex CLI：Linux .deb 與 macOS Codex.app；找不到就用 PATH。
-  const bundledCodex = ['/usr/lib/chatgpt/resources/codex', '/Applications/Codex.app/Contents/Resources/codex'].find((p) => !IS_WIN && fs.existsSync(p));
+  // App 內附的 codex CLI：Linux .deb 與 macOS ChatGPT.app／Codex.app；找不到就用 PATH。
+  const bundledCodex = ['/usr/lib/chatgpt/resources/codex', '/Applications/ChatGPT.app/Contents/Resources/codex', '/Applications/Codex.app/Contents/Resources/codex'].find((p) => !IS_WIN && fs.existsSync(p));
   const codex = bundledCodex || (IS_WIN ? 'codex.exe' : 'codex');
   const quotaPoller = createQuotaPoller(() => queryQuota(codex));
   for (;;) {
