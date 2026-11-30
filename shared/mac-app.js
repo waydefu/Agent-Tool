@@ -16,7 +16,7 @@ const MAC_APPS = {
 const EXEC_OPTS = { encoding: 'utf8', timeout: 10000, maxBuffer: 4 * 1024 * 1024 };
 
 const appRoots = (home) => ['/Applications', path.join(home, 'Applications')];
-const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.posix.resolve(p); } };
 
 // 新版 ChatGPT.app 把 Electron Framework 改名為「Codex Framework.framework」（實機 26.1120 確認），
 // 所以不能只看框架名稱：改看 Resources/app.asar 或 Info.plist 的 ElectronAsarIntegrity（binary plist 也含此 ASCII 鍵名）。
@@ -56,11 +56,11 @@ function resolveMacExe(app, { env = process.env, home = os.homedir() } = {}) {
 }
 
 // 只信任 /Applications 或 ~/Applications 下預期 bundle 的主執行檔（Contents/MacOS 的直接子檔，不含 Helper），
-// 以及使用者以環境變數明確指定的路徑。
+// 以及使用者以環境變數明確指定的路徑。比對的是 macOS 路徑，一律用 path.posix（測試也會在 Windows Runner 上跑）。
 function macExeTrusted(app, exe, { env = process.env, home = os.homedir() } = {}) {
   if (typeof exe !== 'string' || !exe.startsWith('/')) return false;
   const inBundle = (bundle) => {
-    const prefix = path.join(bundle, 'Contents', 'MacOS') + '/';
+    const prefix = path.posix.join(bundle, 'Contents', 'MacOS') + '/';
     return exe.startsWith(prefix) && exe.length > prefix.length && !exe.slice(prefix.length).includes('/');
   };
   const override = env[MAC_APPS[app].env];
@@ -68,7 +68,7 @@ function macExeTrusted(app, exe, { env = process.env, home = os.homedir() } = {}
     const real = realpath(override);
     if (/\.app\/?$/.test(override) ? inBundle(real.replace(/\/$/, '')) : real === exe) return true;
   }
-  return appRoots(home).some((root) => MAC_APPS[app].bundles.some((name) => inBundle(path.join(root, name))));
+  return ['/Applications', path.posix.join(home, 'Applications')].some((root) => MAC_APPS[app].bundles.some((name) => inBundle(path.posix.join(root, name))));
 }
 
 // 監聽 socket 的擁有者 PID。任何一個監聽位址不是 loopback、或擁有者不只一個，就拒絕。
