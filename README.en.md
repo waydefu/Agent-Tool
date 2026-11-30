@@ -27,12 +27,17 @@ Use **Code → Codespaces** for a Linux environment with Python, Node.js, `rg`, 
 
 No third-party Python packages are required by the usage parsers. Do not run these launchers on an untrusted shared machine: the debugging connection can be accessed by other local processes.
 
-## macOS desktop (experimental, not yet verified on a real Mac)
+## macOS desktop (experimental, partially verified on a real Mac)
 
-All three launchers run on macOS and inject the same UI and HUDs as on Windows. Requires Node.js 22+ and `python3`; keep the apps in `/Applications` or `~/Applications`. **This support was developed on Linux and has only been exercised by automated tests so far.**
+All three launchers run on macOS and inject the same UI and HUDs as on Windows. Requires Node.js 22+ and `python3`; keep the apps in `/Applications` or `~/Applications`. **Verification status:** the ChatGPT / Codex HUD has run successfully on one Mac (ChatGPT.app 26.1120); Antigravity and Hermes have **not been run on macOS yet**, and their app names and paths are assumptions. See [testing](docs/TESTING.en.md) for details.
 
 - **Start**: double-click a `.command` file in Finder (the counterpart of the Windows `.vbs`; the Terminal window can be closed afterwards) — `antigravity-zh-tw/launch-zh-tw.command`, `antigravity-zh-tw/launch-en.command`, `codex-cache-watch/launch-codex-hud.command`, `codex-cache-watch/launch-codex-hud-en.command` — or run `node antigravity-zh-tw/launch-zh-tw.js`, `node codex-cache-watch/launch-codex-hud.js` or `node hermes-cache-watch/launch-hermes-hud.js` in a terminal. As on Windows, quit an already running app (⌘Q) before starting it from the launcher.
-- **Gatekeeper**: a `.command` extracted from a downloaded ZIP is blocked the first time ("Apple could not verify…"). Click **Done**, then run `xattr -dr com.apple.quarantine <extracted folder>`, or use **System Settings → Privacy & Security → Open Anyway**. Recent macOS versions no longer allow right-click → Open.
+- **Gatekeeper (once per downloaded ZIP)**: double-clicking a downloaded `.command` shows "Not Opened… Apple could not verify… is free of malware" with only **Done** and **Move to Trash**. This is the macOS quarantine flag on downloaded files, not a damaged file. Click **Done** (do not move it to the Trash), then use one of the following:
+  1. **Remove the quarantine flag (recommended, covers the whole folder)**: in Terminal type `xattr -dr com.apple.quarantine ` (with a trailing space), drag the top-level extracted folder from Finder into the Terminal window, and press Enter. The command prints nothing; afterwards all four `.command` files open with a double-click.
+  2. **Allow each file**: open **System Settings → Privacy & Security**, click **Open Anyway** for the blocked file in the Security section, then double-click it again and choose **Open**. Repeat for each `.command`.
+  3. **Skip `.command`**: run `node <path>/launch-codex-hud.js` in Terminal (drag the `.js` file into the window to fill in the path). Gatekeeper does not block this, but the Terminal window must stay open.
+
+  Recent macOS versions no longer allow right-click → Open. A freshly downloaded ZIP carries a new quarantine flag, so repeat the step; files obtained with `git clone` are not flagged.
 - **App location**: `Antigravity.app`, `ChatGPT.app` (Codex was merged into the ChatGPT desktop app in July 2026; older installs may still be named `Codex.app`) and `Hermes.app` are found automatically. For other locations set `AGENT_TOOL_ANTIGRAVITY_EXE` / `AGENT_TOOL_CHATGPT_EXE` / `AGENT_TOOL_HERMES_EXE` to the `.app` bundle or its main executable. The older native app (ChatGPT Classic, not Electron) has no debugging port, so the HUD cannot attach to it and it is skipped.
 - **CDP owner check**: `/usr/sbin/lsof` identifies the process that owns the listening port, confirms it is bound only to `127.0.0.1` / `::1`, and the executable must be inside `Contents/MacOS` of one of the bundles above; otherwise injection is refused.
 - **No SafeClose**: if ChatGPT / Codex or Hermes is already running without the debug port, a dialog asks you to quit and start again; nothing is closed for you.
