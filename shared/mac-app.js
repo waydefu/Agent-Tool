@@ -101,11 +101,30 @@ function macOwnerOk(app, port, execute = execFileSync, options) {
 }
 
 // 只用來判斷「App 是否已在沒有除錯埠的狀態下執行」，不是安全檢查。
-function macAppRunning(exe, execute = execFileSync) {
-  if (!exe) return false;
+function macMainPids(exe, execute = execFileSync) {
+  if (!exe) return [];
   try {
-    return String(execute('/bin/ps', ['-axo', 'comm='], EXEC_OPTS)).split('\n').some((l) => l.trim() === exe);
-  } catch { return false; }
+    return String(execute('/bin/ps', ['-axo', 'pid=,comm='], EXEC_OPTS)).split('\n')
+      .map((l) => /^\s*(\d+)\s+(.*?)\s*$/.exec(l))
+      .filter((m) => m && m[2] === exe).map((m) => Number(m[1]));
+  } catch { return []; }
+}
+const macAppRunning = (exe, execute = execFileSync) => macMainPids(exe, execute).length > 0;
+
+// 請 App 自行結束（等同 ⌘Q）：只對主行程送 SIGTERM，Electron 會走正常的結束流程。
+// 絕不強制終止（不送 SIGKILL）；送出前以核心回報的執行檔路徑再確認一次 PID。逾時仍在執行就回傳 false，由呼叫端放棄重啟。
+async function macQuitApp(exe, { execute = execFileSync, kill = (pid) => process.kill(pid, 'SIGTERM'), waitMs = 20000, stepMs = 500,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let sent = 0;
+  for (const pid of macMainPids(exe, execute)) {
+    try { if (macExePath(pid, execute) === exe) { kill(pid); sent += 1; } } catch {}
+  }
+  if (!sent) return false;
+  for (let waited = 0; waited < waitMs; waited += stepMs) {
+    await sleep(stepMs);
+    if (!macAppRunning(exe, execute)) return true;
+  }
+  return false;
 }
 
 // 訊息以 argv 傳入，不拼進 AppleScript 原始碼。
@@ -117,4 +136,14 @@ function macDialog(title, message, execute = execFileSync) {
   } catch {}
 }
 
-module.exports = { MAC_APPS, isElectronBundle, bundleExecutable, resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macAppRunning, macDialog };
+// 兩個按鈕的確認框；使用者按取消（osascript 以非零結束）或任何失敗都視為「否」。
+function macConfirm(title, message, okLabel, cancelLabel, execute = execFileSync) {
+  try {
+    const out = execute('/usr/bin/osascript', ['-e', 'on run argv',
+      '-e', 'display dialog (item 2 of argv) with title (item 1 of argv) buttons {item 4 of argv, item 3 of argv} default button 2 cancel button 1 with icon caution',
+      '-e', 'end run', title, message, okLabel, cancelLabel], { encoding: 'utf8', timeout: 300000 });
+    return String(out).includes('button returned:' + okLabel);
+  } catch { return false; }
+}
+
+module.exports = { MAC_APPS, isElectronBundle, bundleExecutable, resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macMainPids, macAppRunning, macQuitApp, macDialog, macConfirm };

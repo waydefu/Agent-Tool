@@ -45,7 +45,7 @@
   新版 macOS 已不能用右鍵 →「打開」略過。重新下載 ZIP 會得到新的隔離標記，需要再做一次；用 `git clone` 取得的檔案沒有這個標記。
 - **App 位置**：自動尋找 `Antigravity.app`、`ChatGPT.app`（2026 年 7 月起 Codex 已併入 ChatGPT 桌面版；較舊的安裝可能仍叫 `Codex.app`）、`Hermes.app`。放在其他位置時，用 `AGENT_TOOL_ANTIGRAVITY_EXE`／`AGENT_TOOL_CHATGPT_EXE`／`AGENT_TOOL_HERMES_EXE` 指向 `.app` 或其中的主執行檔。舊的原生版（ChatGPT Classic，非 Electron）沒有除錯埠，面板掛不上，會被略過。
 - **除錯埠擁有者檢查**：用 `/usr/sbin/lsof` 找出監聽埠的行程、確認只綁 `127.0.0.1`／`::1`，再核對該行程的執行檔位於上述 App bundle 的 `Contents/MacOS`；不符就拒絕注入。
-- **沒有 SafeClose**：ChatGPT／Codex 或 Hermes 已在沒有除錯埠的狀態下執行時，只會跳出提示請你先結束再重開，不會替你關閉。
+- **App 已經開著時**：ChatGPT／Codex 已在沒有除錯埠的狀態下執行時，啟動器會問你要不要重新啟動。按「重新啟動」會請 ChatGPT 自行結束（等同 ⌘Q，還在執行的 Codex 任務會中斷）再帶著除錯埠重開；按「取消」則什麼都不動。啟動器不會強制關閉：ChatGPT 若在 20 秒內沒有結束（例如它跳出確認視窗），就放棄並提示你自行處理。這個重啟流程**尚未在實際的 Mac 上驗證**。Hermes 仍只會提示你先結束再重開。macOS 沒有 Windows 的 `SafeClose-Codex.ps1`（不檢查是否有進行中的工作）。
 - **預期限制**：macOS 最上方的原生選單列不是網頁內容，不會被翻譯；字典以 Windows 版字串為準，含 ⌘ 快捷鍵的字串可能維持英文；面板位置尚未在 Mac 視窗上確認。
 - `python3 agy_cache.py --html`／`python3 codex_cache.py --html` 會用 `open` 開啟報表。
 

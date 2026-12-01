@@ -38,7 +38,7 @@ GitHub Actions runs tests on Linux, Windows and macOS. On Windows, the PowerShel
 
 - Everything for Antigravity and Hermes: the bundle names and main executables of `Antigravity.app` and `Hermes.app`, zh-TW injection and HUDs, recovery after reload.
 - The launcher starting ChatGPT from scratch without `AGENT_TOOL_CHATGPT_EXE` (the auto-detection code path is backed only by synthetic tests and the file markers above); the native ChatGPT Classic being skipped.
-- The dialog shown when the app is already running without the debug port; the launcher exiting after the app quits.
+- The Restart / Cancel confirmation when ChatGPT is already running without the debug port: Cancel leaves the app untouched; Restart quits it normally and relaunches with the debug port; an app that refuses to quit is not force-closed and a notice is shown. The Hermes notice dialog. The launcher exiting after the app quits.
 - Negative test: injection refused when another program holds the debug port first.
 - The other three `.command` files, the English HUD, `--html` opening the report through `open`, and HUD placement at different window widths.
 
