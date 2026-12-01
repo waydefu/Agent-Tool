@@ -7,7 +7,7 @@ const net = require('net');
 const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard } = require('../shared/cdp-owner');
-const { PYTHON, appArgs } = require('../shared/app-launch');
+const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
 const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
@@ -18,7 +18,7 @@ let PORT = CANDIDATE_PORTS[0];
 let ensureOwner = createOwnerGuard('antigravity', PORT, undefined, undefined, OWNER_TTL_MS);
 const LANG = process.argv.includes('--lang=en') || process.env.AGENT_TOOL_LANG === 'en' ? 'en' : 'zh-TW';
 const EXE = process.platform === 'win32'
-  ? path.join(process.env.LOCALAPPDATA, 'Programs', 'antigravity', 'Antigravity.exe')
+  ? path.join(localAppData(), 'Programs', 'antigravity', 'Antigravity.exe')
   : process.platform === 'darwin' ? resolveMacExe('antigravity')
     : process.env.AGENT_TOOL_ANTIGRAVITY_EXE || 'antigravity';
 const LOG = path.join(__dirname, 'launch-zh-tw.log');

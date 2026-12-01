@@ -1,6 +1,13 @@
 'use strict';
 // Platform details shared by the Antigravity and ChatGPT/Codex launchers.
+const os = require('os');
+const path = require('path');
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+
+// Windows 的 %LOCALAPPDATA%；未設定時退回 <使用者目錄>\AppData\Local，避免 path.join(undefined) 在載入時拋錯。
+function localAppData(env = process.env, home = os.homedir()) {
+  return env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local');
+}
 
 // Arguments after `--` go to the app itself (e.g. --user-data-dir on Linux).
 // Electron refuses to start as root without --no-sandbox.
@@ -11,4 +18,4 @@ function appArgs(argv = process.argv, uid = process.getuid?.()) {
   return [...(uid === 0 ? ['--no-sandbox'] : []), ...user];
 }
 
-module.exports = { PYTHON, appArgs };
+module.exports = { PYTHON, appArgs, localAppData };
