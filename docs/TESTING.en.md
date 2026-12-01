@@ -13,7 +13,7 @@ node --test
 node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
 ```
 
-GitHub Actions runs tests on Linux and Windows. On Windows, the PowerShell shutdown script is **parsed only**, not executed. These tests do not use any real user sessions. English and Traditional Chinese HUD rendering should both be tested with synthetic data.
+GitHub Actions runs tests on Linux, Windows and macOS. On Windows, the PowerShell shutdown script is **parsed only**, not executed. On macOS, the owner lookup is checked with the real `lsof` against a port opened by the test process itself (`tests/mac-app.test.cjs`); no desktop app is started. These tests do not use any real user sessions. English and Traditional Chinese HUD rendering should both be tested with synthetic data.
 
 ## Manual Windows desktop acceptance (still required)
 
@@ -23,6 +23,24 @@ GitHub Actions runs tests on Linux and Windows. On Windows, the PowerShell shutd
 - Run `SafeClose-Codex.ps1 -DryRun` to check that unrelated applications (Claude, Hermes, Antigravity, etc.) are not included.
 - Confirm ports 9339/9340 bind only to loopback, are never forwarded, and that no raw private records are transmitted.
 - Test Windows 10/11 and the actual app versions you intend to support.
+
+## Manual macOS desktop acceptance (not done yet)
+
+**Confirmed on one Mac (ChatGPT.app 26.1120, `com.openai.codex`; a single machine and version):**
+
+- ChatGPT / Codex HUD: injection succeeded after launch with `--remote-debugging-port=9340`; cache hit rate and quota rings showed data.
+- Owner check: the genuine ChatGPT.app passed the `lsof` check (the macOS CI runner additionally validates `lsof` output parsing against the test process).
+- Double-clicking `launch-codex-hud.command` (after clearing the Gatekeeper quarantine as described in the README); the HUD stayed after Terminal was closed.
+- Attaching to an already debuggable ChatGPT: with the app started by another tool using `--remote-debugging-pipe` plus `--remote-debugging-port=9340`, the launcher attached the HUD without restarting the app.
+- That app version contains `Resources/app.asar` and `ElectronAsarIntegrity` in `Info.plist` (the basis for auto-detection; the Electron framework is renamed `Codex Framework.framework`).
+
+**Still unverified; check on an actual Mac (Apple Silicon and Intel):**
+
+- Everything for Antigravity and Hermes: the bundle names and main executables of `Antigravity.app` and `Hermes.app`, zh-TW injection and HUDs, recovery after reload.
+- The launcher starting ChatGPT from scratch without `AGENT_TOOL_CHATGPT_EXE` (the auto-detection code path is backed only by synthetic tests and the file markers above); the native ChatGPT Classic being skipped.
+- The dialog shown when the app is already running without the debug port; the launcher exiting after the app quits.
+- Negative test: injection refused when another program holds the debug port first.
+- The other three `.command` files, the English HUD, `--html` opening the report through `open`, and HUD placement at different window widths.
 
 Passing CI is **not** equivalent to real desktop acceptance. Do not mark a build stable solely because automated tests pass.
 

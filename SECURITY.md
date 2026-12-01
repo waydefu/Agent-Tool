@@ -20,4 +20,4 @@
 
 ## 除錯埠擁有者驗證
 
-啟動器會透過 Windows `Get-NetTCPConnection` 查詢監聽埠的 PID，並核對 `Win32_Process.ExecutablePath` 與預期的 Antigravity 或 ChatGPT/Codex 安裝路徑。若無法識別、埠由其他程式佔用或綁定非本機位址，會拒絕注入，避免誤連接其他應用程式。此措施**不會替 CDP 增加密碼或驗證**；相容性與安全性仍須進行 Windows 真機驗收。非預設安裝路徑可能被保守拒絕，請先回報並核對實際路徑，不要直接放寬白名單。
+啟動器會透過 Windows `Get-NetTCPConnection` 查詢監聽埠的 PID，並核對 `Win32_Process.ExecutablePath` 與預期的 Antigravity 或 ChatGPT/Codex 安裝路徑。若無法識別、埠由其他程式佔用或綁定非本機位址，會拒絕注入，避免誤連接其他應用程式。macOS 以 `/usr/sbin/lsof` 做同樣的事：找出監聽埠的 PID、確認只綁本機回環位址，並核對核心回報的執行檔位於 `/Applications` 或 `~/Applications` 下預期 App bundle 的 `Contents/MacOS`（或使用者以 `AGENT_TOOL_*_EXE` 明確指定的路徑）；尚未在實際 Mac 上驗收。此措施**不會替 CDP 增加密碼或驗證**；相容性與安全性仍須進行 Windows 真機驗收。非預設安裝路徑可能被保守拒絕，請先回報並核對實際路徑，不要直接放寬白名單。

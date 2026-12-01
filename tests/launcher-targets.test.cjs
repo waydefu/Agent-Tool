@@ -69,6 +69,15 @@ test('unrelated files, webviews, and malformed CDP WebSocket paths are rejected'
   assert.equal(hm.isMainPage({...tab('hermes://main/', 9346), webSocketDebuggerUrl: 'ws://evil.invalid:9346/devtools/page/1'}), false);
 });
 
+test('macOS app bundle file URLs are accepted; look-alike paths are not', () => {
+  assert.equal(ag.isAntigravityPage(tab('file:///Applications/Antigravity.app/Contents/Resources/app.asar/index.html', 9339)), true);
+  assert.equal(ag.isAntigravityPage(tab('file:///Users/test/Downloads/NotAntigravity.app/index.html', 9339)), false);
+  assert.equal(cd.isMainPage(tab('file:///Applications/Codex.app/Contents/Resources/app.asar/index.html', 9340)), true);
+  assert.equal(cd.isMainPage(tab('file:///Applications/Codex.application/index.html', 9340)), false);
+  assert.equal(hm.isMainPage(tab('file:///Applications/Hermes.app/Contents/Resources/app.asar/dist/index.html', 9346)), true);
+  assert.equal(hm.isMainPage(tab('file:///Applications/Hermes.app.evil/index.html', 9346)), false);
+});
+
 test('Codex package folders sort by numeric version, not by string', () => {
   const env = loadChecks('codex-cache-watch/launch-codex-hud.js', 9340, ['compareVersionDirs']);
   const dirs = ['OpenAI.Codex_26.9.0.0_x64__a', 'OpenAI.Codex_26.10.0.0_x64__a', 'OpenAI.Codex_26.2.5.0_x64__a'];

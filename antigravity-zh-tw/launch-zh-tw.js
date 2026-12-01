@@ -9,6 +9,7 @@ const fs = require('fs');
 const { createOwnerGuard } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
@@ -18,7 +19,8 @@ let ensureOwner = createOwnerGuard('antigravity', PORT, undefined, undefined, OW
 const LANG = process.argv.includes('--lang=en') || process.env.AGENT_TOOL_LANG === 'en' ? 'en' : 'zh-TW';
 const EXE = process.platform === 'win32'
   ? path.join(process.env.LOCALAPPDATA, 'Programs', 'antigravity', 'Antigravity.exe')
-  : process.env.AGENT_TOOL_ANTIGRAVITY_EXE || 'antigravity';
+  : process.platform === 'darwin' ? resolveMacExe('antigravity')
+    : process.env.AGENT_TOOL_ANTIGRAVITY_EXE || 'antigravity';
 const LOG = path.join(__dirname, 'launch-zh-tw.log');
 const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
 
@@ -97,7 +99,7 @@ function isAntigravityPage(t) {
     const u = new URL(t.url || '');
     if (u.protocol === 'antigravity:' || u.protocol === 'agy:') return true;
     if (u.protocol === 'app:') return !u.hostname || u.hostname === 'antigravity';
-    if (u.protocol === 'file:') return /\/antigravity\//i.test(u.pathname);
+    if (u.protocol === 'file:') return /\/antigravity(?:\.app)?\//i.test(u.pathname);
     return (u.protocol === 'http:' || u.protocol === 'https:') &&
       (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
   } catch { return false; }
@@ -109,6 +111,13 @@ const inject = (target) => injectTarget(target, payload, () => done.delete(targe
 (async () => {
   const { up } = await pickPort();
   if (!up) {
+    if (!EXE) {
+      log('Antigravity.app not found in /Applications or ~/Applications; set AGENT_TOOL_ANTIGRAVITY_EXE');
+      macDialog('Antigravity', LANG === 'en'
+        ? 'Antigravity.app was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_ANTIGRAVITY_EXE.'
+        : '在 /Applications 或 ~/Applications 找不到 Antigravity.app。請把 App 移到那裡，或設定 AGENT_TOOL_ANTIGRAVITY_EXE。');
+      process.exit(1);
+    }
     log(`starting Antigravity with debug port ${PORT}`);
     try {
       const child = spawn(EXE, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore' });
