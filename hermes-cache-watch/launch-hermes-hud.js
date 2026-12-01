@@ -5,7 +5,7 @@ const { spawn, execFileSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
-const { PYTHON, appArgs } = require('../shared/app-launch');
+const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
 const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { queryQuota, createQuotaPoller } = require('./live-quota');
@@ -33,7 +33,7 @@ function resolveExe() {
     for (const d of [first, second]) { const p = `${rel}/${d}/Hermes`; if (fs.existsSync(p)) return p; }
     return `${rel}/${first}/Hermes`;
   }
-  return process.env.AGENT_TOOL_HERMES_EXE || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Hermes', 'Hermes.exe');
+  return process.env.AGENT_TOOL_HERMES_EXE || path.join(localAppData(), 'Programs', 'Hermes', 'Hermes.exe');
 }
 
 function isHermesRunning() {
