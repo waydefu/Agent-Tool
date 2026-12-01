@@ -7,7 +7,7 @@ const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
-const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
+const { resolveMacExe, macAppRunning, macQuitApp, macDialog, macConfirm } = require('../shared/mac-app');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -63,13 +63,18 @@ function isChatGptRunning() {
 }
 
 function bringExistingToFrontAndWarn() {
+  if (IS_MAC) {
+    // macOS：先問過使用者才重啟；同意後由主流程以 macQuitApp 請 App 自行結束（等同 ⌘Q，不強制終止）。
+    return LANG === 'en'
+      ? macConfirm('ChatGPT / Codex HUD', 'ChatGPT / Codex is already running without debugging port 9340, so the usage HUD cannot attach.\n\nRestart ChatGPT now? Codex tasks that are still running will be interrupted.', 'Restart', 'Cancel')
+      : macConfirm('ChatGPT / Codex HUD', 'ChatGPT / Codex 已經在執行，但沒有開啟除錯埠 9340，面板無法掛上。\n\n要現在重新啟動 ChatGPT 嗎？還在執行中的 Codex 任務會被中斷。', '重新啟動', '取消');
+  }
   if (!IS_WIN) {
-    // Linux／macOS 沒有 SafeClose：不替使用者關閉 ChatGPT，只提示先自行關閉再重開。
+    // Linux 沒有 SafeClose：不替使用者關閉 ChatGPT，只提示先自行關閉再重開。
     const msg = LANG === 'en'
       ? 'ChatGPT / Codex is already running without debugging port 9340, so the usage HUD cannot attach. Close ChatGPT, then start it again from this launcher.'
       : 'ChatGPT / Codex 已經在執行，但沒有開啟除錯埠 9340，面板無法掛上。請先關閉 ChatGPT，再從這個捷徑重新開啟。';
-    if (IS_MAC) macDialog('ChatGPT / Codex HUD', msg);
-    else { try { execFileSync('zenity', ['--info', '--no-wrap', '--title=ChatGPT / Codex HUD', `--text=${msg}`]); } catch {} }
+    try { execFileSync('zenity', ['--info', '--no-wrap', '--title=ChatGPT / Codex HUD', `--text=${msg}`]); } catch {}
     return false;
   }
   // 若舊的 ChatGPT 已經在沒有除錯埠（9340）的狀態下執行，先把視窗喚醒到最前面，並彈出提示詢問是否自動安全重啟以掛載面板。
@@ -172,7 +177,10 @@ function isMainPage(t) {
         process.exit(0);
       }
       const safeClose = path.join(__dirname, 'SafeClose-Codex.ps1');
-      if (fs.existsSync(safeClose)) {
+      if (IS_MAC) {
+        log('user chose restart; asking ChatGPT to quit');
+        await macQuitApp(resolveExe());
+      } else if (fs.existsSync(safeClose)) {
         try {
           execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', safeClose], { windowsHide: false });
         } catch (e) {
@@ -181,6 +189,9 @@ function isMainPage(t) {
       }
       if (isChatGptRunning()) {
         log('ChatGPT still running (busy), aborting restart');
+        if (IS_MAC) macDialog('ChatGPT / Codex HUD', LANG === 'en'
+          ? 'ChatGPT did not quit (it may be asking you to confirm). Nothing was force-closed. Quit it yourself (⌘Q), then start the launcher again.'
+          : 'ChatGPT 沒有結束（可能正在等你確認）。沒有強制關閉任何東西。請自行結束（⌘Q）後再啟動一次。');
         process.exit(0);
       }
     }
