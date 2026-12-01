@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- 文件：於 `SECURITY.md`／`SECURITY.en.md` 揭露 HUD 會注入 App 內任何 localhost／127.0.0.1 頁面、本機開發頁可讀取 HUD 資料的殘餘風險（維持現狀，不修改程式）。
 - 修正 `antigravity-zh-tw/launch-zh-tw.js` 於 Windows 未設定 `LOCALAPPDATA` 時載入即崩潰，以及 `hermes-cache-watch/launch-hermes-hud.js` 同情況下組出相對路徑 `Programs\Hermes\Hermes.exe`：兩者改用 `shared/app-launch.js` 新增的 `localAppData()`，未設定時退回使用者目錄下的 `AppData\Local`。Windows 尚未實機驗證。
 - macOS：ChatGPT／Codex 已在沒有除錯埠的狀態下執行時，啟動器改為詢問是否重新啟動；同意後只對經核心回報路徑確認過的主行程送出 `SIGTERM`（等同 ⌘Q），最多等 20 秒，絕不強制終止，逾時則放棄並提示。尚未在實際的 Mac 上驗證。
 - 新增 macOS 支援（實驗性；ChatGPT／Codex 面板與 `.command` 啟動已在一台 Mac 上實跑成功，Antigravity 與 Hermes **尚未真機驗收**，明細見 `docs/TESTING.md`）：三個啟動器在 macOS 自動尋找 `/Applications` 或 `~/Applications` 下的 `Antigravity.app`、`ChatGPT.app`（Codex 已於 2026 年 7 月併入 ChatGPT 桌面版；也接受舊的 `Codex.app`）、`Hermes.app`（可用 `AGENT_TOOL_*_EXE` 指向 `.app` 或主執行檔；非 Electron 的 ChatGPT Classic 會略過，Electron 判斷不依賴框架名稱，因新版框架已改名為 `Codex Framework.framework`）；新增 `shared/mac-app.js`，以 `/usr/sbin/lsof` 驗證除錯埠只綁本機回環位址且擁有者為預期 App 的主執行檔；App 已在沒有除錯埠的狀態下執行時以 `osascript` 對話框提示（macOS 不提供 SafeClose）；新增四個 Finder 可按兩下的 `.command` 啟動檔與 `.gitattributes`（固定 LF）；CDP 注入目標接受 `*.app` bundle 內的 `file:` 頁面；`agy_cache.py`／`codex_cache.py` 的 `--html` 在 macOS 以 `open` 開啟報表，`codex_cache.py --html` 在 Linux 不再因 `os.startfile` 不存在而崩潰；CI 新增 `validate-macos`。

@@ -9,6 +9,7 @@ If GitHub [Private vulnerability reporting](https://github.com/waydefu/Agent-Too
 ## Threat model
 
 - The Antigravity and Codex launchers expose Chrome DevTools Protocol on `127.0.0.1:9339` and `127.0.0.1:9340`, respectively. **Loopback is not authentication.** Other local processes may be able to control those applications while the debugging ports are open. Never forward or expose those ports outside the machine.
+- Launchers treat every `http(s)://localhost` and `127.0.0.1` page inside the app as an app page and inject the HUD (the apps themselves use loopback pages, so narrowing this could break the HUD; it is kept as is). If you open your own local dev server or any other local web page inside the app, that page's scripts can read the conversation titles, models and quota shown by the HUD, and can override the HUD's update function. While using the HUD, do not open untrusted local pages inside these apps.
 - The HUDs inspect private local sessions and SQLite records. The scripts should not require passwords or API keys; avoid sharing raw records, logs, reports or unredacted screenshots.
 - `codex-cache-watch/SafeClose-Codex.ps1` can terminate app-related processes. Save your work first. Prefer `-DryRun` and avoid `-Force` unless you know which processes will be affected.
 - Both dashboards rely on undocumented internal app interfaces. Data fidelity and compatibility may change without notice; estimates must remain visibly separate from measured counts.
