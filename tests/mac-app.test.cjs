@@ -6,7 +6,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { createOwnerGuard } = require('../shared/cdp-owner');
-const { resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macAppRunning, macDialog } = require('../shared/mac-app');
+const { resolveMacExe, macExeTrusted, macListenerPid, macExePath, macOwnerOk, macAppRunning, macQuitApp, macDialog, macConfirm } = require('../shared/mac-app');
 
 const XML = (name) => `<?xml version="1.0"?><plist><dict><key>CFBundleExecutable</key>\n\t<string>${name}</string></dict></plist>`;
 function bundle(home, name, { exe = ['Electron'], plist = XML('Electron'), electron = true } = {}) {
@@ -105,16 +105,55 @@ test('macOS guard fails closed, caches a success and reports timeouts separately
 
 test('macOS running check matches the exact main executable; dialog text is passed as arguments', () => {
   const exe = '/Applications/Codex.app/Contents/MacOS/Codex';
-  const ps = (out) => (bin, args) => { assert.equal(bin, '/bin/ps'); assert.deepEqual(args, ['-axo', 'comm=']); return out; };
-  assert.equal(macAppRunning(exe, ps(`/sbin/launchd\n${exe}\n`)), true);
-  assert.equal(macAppRunning(exe, ps('/Applications/Codex.app/Contents/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper\n/Applications/ChatGPT.app/Contents/MacOS/ChatGPT\n')), false);
-  assert.equal(macAppRunning(null, ps(`${exe}\n`)), false);
+  const ps = (out) => (bin, args) => { assert.equal(bin, '/bin/ps'); assert.deepEqual(args, ['-axo', 'pid=,comm=']); return out; };
+  assert.equal(macAppRunning(exe, ps(`    1 /sbin/launchd\n  812 ${exe}\n`)), true);
+  assert.equal(macAppRunning(exe, ps('  9 /Applications/Codex.app/Contents/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper\n 10 /Applications/ChatGPT.app/Contents/MacOS/ChatGPT\n')), false);
+  assert.equal(macAppRunning(null, ps(`5 ${exe}\n`)), false);
   assert.equal(macAppRunning(exe, () => { throw new Error('ps failed'); }), false);
   let seen;
   macDialog('T"itle', 'a" & (do shell script "id") & "', (bin, args) => { seen = { bin, args }; });
   assert.equal(seen.bin, '/usr/bin/osascript');
   assert.deepEqual(seen.args.slice(-2), ['T"itle', 'a" & (do shell script "id") & "']);
   assert.ok(seen.args.slice(0, -2).every((a) => !a.includes('do shell script')));
+});
+
+test('macOS restart: SIGTERM only to the verified main process, never forced, and only after confirmation', async () => {
+  const exe = '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT';
+  const helper = '/Applications/ChatGPT.app/Contents/Frameworks/ChatGPT Helper.app/Contents/MacOS/ChatGPT Helper';
+  const world = (procs, txt = {}) => (bin, args) => {
+    if (bin === '/bin/ps') return Object.entries(procs()).map(([pid, comm]) => `${pid} ${comm}`).join('\n') + '\n';
+    assert.equal(bin, '/usr/sbin/lsof');
+    const pid = args[2];
+    return `p${pid}\nftxt\nn${txt[pid] || procs()[pid]}\n`;
+  };
+  const opts = (execute, killed) => ({ execute, kill: (pid) => killed.push(pid), sleep: async () => {}, waitMs: 1000, stepMs: 500 });
+
+  let alive = { 700: exe, 701: helper, 702: '/usr/local/bin/node' };
+  let killed = [];
+  assert.equal(await macQuitApp(exe, opts(world(() => alive), { push: (pid) => { killed.push(pid); alive = { 702: alive[702] }; } })), true);
+  assert.deepEqual(killed, [700]);
+
+  // App 不肯結束（例如跳出確認）：回報失敗，不會再送別的訊號。
+  killed = [];
+  assert.equal(await macQuitApp(exe, opts(world(() => ({ 700: exe })), killed)), false);
+  assert.deepEqual(killed, [700]);
+
+  // argv[0] 自稱是 ChatGPT、但核心回報的執行檔不同：不送訊號。
+  killed = [];
+  assert.equal(await macQuitApp(exe, opts(world(() => ({ 900: exe }), { 900: '/tmp/evil' }), killed)), false);
+  assert.deepEqual(killed, []);
+  assert.equal(await macQuitApp(exe, opts(world(() => ({ 702: '/usr/local/bin/node' })), killed)), false);
+  assert.equal(await macQuitApp(null, opts(world(() => ({ 700: exe })), killed)), false);
+  assert.deepEqual(killed, []);
+
+  let seen;
+  const say = (out) => (bin, args) => { seen = { bin, args }; if (out === null) throw new Error('User canceled.'); return out; };
+  assert.equal(macConfirm('T', 'M" & (do shell script "id")', '重新啟動', '取消', say('button returned:重新啟動\n')), true);
+  assert.equal(seen.bin, '/usr/bin/osascript');
+  assert.deepEqual(seen.args.slice(-4), ['T', 'M" & (do shell script "id")', '重新啟動', '取消']);
+  assert.ok(seen.args.slice(0, -4).every((a) => !a.includes('do shell script')));
+  assert.equal(macConfirm('T', 'M', 'Restart', 'Cancel', say(null)), false);
+  assert.equal(macConfirm('T', 'M', 'Restart', 'Cancel', say('button returned:Cancel\n')), false);
 });
 
 test('macOS .command launchers are executable and start an existing launcher script', () => {

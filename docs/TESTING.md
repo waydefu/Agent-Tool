@@ -37,7 +37,7 @@ GitHub Actions 的 `CI` 工作流程在 Linux、Windows 與 macOS Runner 執行�
 
 - Antigravity 與 Hermes 的全部流程：`Antigravity.app`、`Hermes.app` 的 bundle 名稱與主執行檔、繁中注入與 HUD、重載後恢復。
 - 不設 `AGENT_TOOL_CHATGPT_EXE`、由啟動器自己從零啟動 ChatGPT（自動偵測的程式路徑只有合成測試與上述檔案標記佐證）；原生 ChatGPT Classic 被略過。
-- App 已在沒有除錯埠的狀態下執行時的提示對話框；App 關閉後啟動器退出。
+- ChatGPT 已在沒有除錯埠的狀態下執行時的「重新啟動／取消」確認框：按取消不影響 App；按重新啟動後 App 正常結束並帶除錯埠重開；App 不肯結束時不強制關閉並顯示提示。Hermes 的提示對話框。App 關閉後啟動器退出。
 - 負面測試：由其他程式先佔用除錯埠時拒絕注入。
 - 其餘三個 `.command`、英文面板、`--html` 以 `open` 開啟報表、HUD 在不同視窗寬度下的位置。
 
