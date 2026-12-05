@@ -107,7 +107,7 @@ node codex-cache-watch/launch-codex-hud.js
 
 ### 字典
 - `src/locales/zh-TW.json`：由 antigravity-zh 的簡體字典經 OpenCC（`cn → twp`，轉成台灣用語）轉換後再人工修正。
-- `src/locales/zh-TW.extra.json`：針對 App 2.33 補的字串與規則。改完執行 `node merge-extra.js` 合併，下次啟動生效。
+- `src/locales/zh-TW.extra.json`：針對 App 2.33–2.38 補的字串與規則。改完執行 `node merge-extra.js` 合併，下次啟動生效。
 - 刻意保留英文：模型名稱、技能名稱、品牌與方案名稱、按鍵名稱、使用者自己的內容。
 
 ### 注意
