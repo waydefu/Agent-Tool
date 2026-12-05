@@ -4,8 +4,12 @@
   const GEN = String(Date.now());
   window.__hermesHudGen = GEN;
 
+  // place() puts the HUD in the titlebar left of the settings button; this CSS top is only the
+  // fallback, below the titlebar-button tooltips (they open ~5px under the titlebar, ~24px tall).
+  // z-index 40: under Hermes' overlays (settings backdrop z-50, menus z-50, tooltips 200), so they
+  // draw over the HUD instead of being covered by it; still above in-page z-10/z-20 layers.
   const css = `
-#hermes-cache-hud{position:fixed;top:calc(var(--titlebar-height,34px) + 4px);right:12px;z-index:2147483000;font:12px/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:8px;user-select:none;padding:2px 8px;border-radius:13px;background:rgba(30,30,36,.88);border:1px solid #2d2d35}
+#hermes-cache-hud{position:fixed;top:calc(var(--titlebar-height,34px) + 34px);right:12px;z-index:40;font:12px/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:8px;user-select:none;padding:2px 8px;border-radius:13px;background:rgba(30,30,36,.88);border:1px solid #2d2d35}
 #hermes-cache-hud .quota{font-size:11px;color:#9a9aa3;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:4px}
 #hermes-cache-hud .quota b{font-weight:600}
 #hermes-cache-hud .quota svg{display:block}
@@ -224,9 +228,21 @@
     render();
   };
 
+  // Sit in the titlebar just left of Hermes' right tool cluster (settings button first), so the
+  // tooltips those buttons open below the titlebar are never covered. No cluster → CSS fallback.
+  function place() {
+    if (!root) return;
+    const c = document.querySelector('[data-titlebar-cluster="right"]');
+    const b = c && c.getBoundingClientRect();
+    if (!b || !b.width) { root.style.top = root.style.right = ''; return; }
+    root.style.right = `${Math.round(innerWidth - b.left + 8)}px`;
+    root.style.top = `${Math.round(b.top + (b.height - root.offsetHeight) / 2)}px`;
+  }
+
   let tick = 0;
   const timer = setInterval(() => {
     if (window.__hermesHudGen !== GEN) return clearInterval(timer);
+    place();
     tick = (tick + 1) % 15;
     if (data && selectedId() !== shown) render();
     else if (tick === 0) renderQuota();
