@@ -8,7 +8,8 @@ const path = require('node:path');
 const { macOwnerOk } = require('./mac-app');
 
 // argv[0] basename of each app's Electron main process on Linux.
-const LINUX_BINARIES = { antigravity: /^antigravity$/, codex: /^ChatGPT$/, hermes: /^Hermes$/ };
+// Antigravity 2.42.0 renamed its executable to antigravity-app (the main process shows that name in argv[0]).
+const LINUX_BINARIES = { antigravity: /^antigravity(-app)?$/, codex: /^ChatGPT$/, hermes: /^Hermes$/ };
 
 // Chromium/Electron rewrite their process title, so /proc/pid/cmdline becomes one space-joined
 // string instead of NUL-separated argv. An app path containing spaces then fails the check (closed).
