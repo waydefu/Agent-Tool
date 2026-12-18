@@ -76,6 +76,8 @@ test('Linux check accepts only the app main process started with the loopback de
   assert.equal(linuxOwnerOk('antigravity', 9339, [[...MAIN, '--type=renderer']]), false);
   assert.equal(linuxOwnerOk('antigravity', 9339, [MAIN.filter((a) => !a.startsWith('--remote-debugging-address'))]), false);
   assert.equal(linuxOwnerOk('antigravity', 9339, [['/tmp/evil', ...MAIN.slice(1)]]), false);
+  assert.equal(linuxOwnerOk('antigravity', 9339, [['/opt/antigravity-hub/antigravity-app', ...MAIN.slice(1)]]), true);
+  assert.equal(linuxOwnerOk('antigravity', 9339, [['/tmp/antigravity-apps', ...MAIN.slice(1)]]), false);
   assert.equal(linuxOwnerOk('antigravity', 9339, [[]]), false);
 });
 test('Linux guard fails closed without a matching process and caches a success', () => {
