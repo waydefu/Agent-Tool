@@ -12,7 +12,8 @@ const SHA_RE = /^[0-9a-f]{40}$/i;
 
 const INSTALL_BUSY = 'Another skills update is already running';
 // 三個 App 各有自己的啟動器，安裝又會比啟動器活得久，所以鎖由安裝行程自己持有：
-// exec 之後 PID 不變，安裝結束（含被終止）鎖就自然失效，不需要清理。
+// exec 之後 PID 不變，安裝腳本結束鎖就自然失效，不需要清理。
+// 已知限制：逾時只終止安裝腳本本身，它當時正在跑的子行程可能還會持續一小段時間，鎖不涵蓋這段。
 // 鎖檔超過 10 分鐘也視為失效，避免 PID 被重用而永遠擋住。
 const INSTALL_SCRIPT = `
 installer=$1 sha=$2 log=$3 lock=$4

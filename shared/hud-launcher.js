@@ -134,6 +134,7 @@ async function isAppUp(targets) {
 // isRunning：查 App 行程是否存在，用來分辨「已交給別的視窗並關閉」和「還在慢慢啟動」。
 function createAppMonitor({ now = Date.now, handoffGraceMs = 10000, slowStartMs = 60000, isRunning = () => false } = {}) {
   let seen = false;
+  let attached = false;
   let misses = 0;
   let down = false;
   let failed = false;
@@ -146,6 +147,8 @@ function createAppMonitor({ now = Date.now, handoffGraceMs = 10000, slowStartMs 
         else exitedAt = now();
       });
     },
+    // 拿到鎖時 App 已在（可能只是凍結）：關閉後可以讓位，但放棄連線的門檻仍照首次連線計算。
+    onAttach() { attached = true; },
     onUp() { seen = true; misses = 0; down = false; },
     // 回傳 true 表示該結束了：啟動過後連續約 20 秒連不上，或首次啟動等了約 3 分鐘。
     onMiss(err) {
@@ -156,7 +159,7 @@ function createAppMonitor({ now = Date.now, handoffGraceMs = 10000, slowStartMs 
     // 正常結束（代碼 0）可能是交給既有視窗，也可能是包裝腳本先退、App 還在啟動，所以留一段寬限。
     shouldYield() {
       if (!down) return false;
-      if (seen || failed) return true;
+      if (seen || attached || failed) return true;
       if (exitedAt === null) return false;
       const elapsed = now() - exitedAt;
       return elapsed >= handoffGraceMs && (elapsed >= slowStartMs || !isRunning());

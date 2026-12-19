@@ -19,7 +19,8 @@ const FAKE_APP = `const fs = require('fs'), e = process.env;
 const port = Number(process.argv.find((a) => a.startsWith('--remote-debugging-port=')).split('=')[1]);
 fs.appendFileSync(e.FAKE_STARTS, process.pid + '\\n');
 // SIGSTOP is unreliable under PRoot, so the app freezes itself.
-process.on('SIGUSR2', () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
+process.on('SIGUSR2', () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000));
+setTimeout(() => process.exit(), 120000); // never outlive an interrupted test run
 require('http').createServer((q, r) => r.end('[]')).listen(port, '127.0.0.1');
 `;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,10 +52,12 @@ async function sandbox(t, name) {
   const swap = (from, to) => { const next = src.replace(from, to); assert.notEqual(next, src, `cannot patch ${from}`); src = next; };
   swap(app.port, app.setPort(await freePort()));
   if (app.running) swap(`function ${app.running}() {`, `function ${app.running}() {\n  return fs.existsSync(${JSON.stringify(path.join(dir, 'open-without-port'))});`);
+  if (name === 'hermes') swap('.find((p) => !IS_WIN && fs.existsSync(p))', '.find(() => false)'); // never run the real codex CLI
   fs.writeFileSync(file, src);
 
   const exe = (rel, body) => { const p = path.join(dir, rel); fs.writeFileSync(p, `#!/bin/bash\n${body}\n`, { mode: 0o755 }); return p; };
   fs.writeFileSync(path.join(dir, 'fake-app.js'), FAKE_APP);
+  exe('bin/codex', 'exit 1');
   const starts = path.join(dir, 'starts');
   fs.writeFileSync(starts, '');
   const env = {
@@ -129,7 +132,7 @@ describe('launcher hand-over', { skip, concurrency: 4 }, () => {
       const s = await sandbox(t, name);
       // The wrapper hands the app to the background; its process exists (flag) but the port opens late.
       const real = fs.readFileSync(path.join(s.dir, 'fake-app'), 'utf8').split('\n')[1];
-      s.exe('fake-app', `touch "${s.flag}"\n(sleep 15; rm -f "${s.flag}"; ${real}) &\nexit 0`);
+      s.exe('fake-app', `touch "${s.flag}"\n(sleep 15; ${real}) &\nexit 0`);
       const first = s.launch();
       await until('wrapper ran', () => fs.existsSync(s.flag), 10000);
       await sleep(12000); // past the hand-off grace period

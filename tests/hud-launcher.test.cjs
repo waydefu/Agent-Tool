@@ -378,6 +378,14 @@ test('createAppMonitor yields only when the app is really gone', () => {
   clock += 1;
   assert.equal(app.shouldYield(), true);
 
+  // Attached to a frozen app: keeps the long limit while it hangs, yields once it is closed.
+  const frozen = createAppMonitor();
+  frozen.onAttach();
+  for (let i = 0; i < 90; i++) assert.equal(frozen.onMiss(timedOut), false);
+  assert.equal(frozen.shouldYield(), false);
+  frozen.onMiss(refused);
+  assert.equal(frozen.shouldYield(), true);
+
   // Same exit, but the app process exists: it is starting slowly, so wait (with an upper bound).
   clock = 0;
   const slow = createAppMonitor({ now: () => clock, handoffGraceMs: 10000, slowStartMs: 60000, isRunning: () => true });

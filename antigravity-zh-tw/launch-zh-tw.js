@@ -147,8 +147,7 @@ const injector = createTargetInjector({ log });
       process.exit(1);
     }
   }
-  // 鎖拿到時 App 就在（可能只是暫時沒回應）：記為已啟動，之後它關閉才會讓位。
-  if (up) app.onUp();
+  if (up) app.onAttach();
   let tick = 0;
   let skillsBridge = null;
   const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
