@@ -171,13 +171,15 @@ function isMainPage(t) {
       const hudChanged = hudLoader.load();
       const hud = hudLoader.get();
       let newlyInjected = false;
-      for (const t of list) {
-        if (!isMainPage(t) || injector.has(t.id)) continue;
-        ensureOwner();
-        if (await injector.inject(t, hud)) {
-          newlyInjected = true;
-          skillsBridge.markDirty();
-          log('injected approved Hermes target');
+      if (hud) {
+        for (const t of list) {
+          if (!isMainPage(t) || injector.has(t.id)) continue;
+          ensureOwner();
+          if (await injector.inject(t, hud)) {
+            newlyInjected = true;
+            skillsBridge.markDirty();
+            log('injected approved Hermes target');
+          }
         }
       }
       if (hud && hudChanged) {

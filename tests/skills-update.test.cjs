@@ -131,6 +131,7 @@ test('createSkillsUpdater recovers when .pinned-commit reappears, skips reinstal
         if (mode === 'timeout') {
           const err = new Error('killed');
           err.killed = true;
+          err.signal = 'SIGTERM';
           return cb(err, 'partial stdout', '');
         }
         return cb(null, `${SHA_B}\trefs/heads/main\n`, '');

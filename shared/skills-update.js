@@ -72,7 +72,7 @@ function createSkillsUpdater(opts = {}) {
       if (extraEnv) execOpts.env = { ...process.env, ...extraEnv };
       execFileImpl(file, args, execOpts, (err, stdout, stderr) => {
         if (err) {
-          if (err.killed) return reject(new Error('Timed out'));
+          if (err.killed && err.signal === 'SIGTERM' && timeout) return reject(new Error('Timed out'));
           const detail = String(stderr || stdout || err.message || 'failed').trim().split(/\r?\n/).slice(-1)[0].slice(0, 120);
           return reject(new Error(detail || 'failed'));
         }
@@ -134,7 +134,7 @@ function createSkillsUpdater(opts = {}) {
     current = readPinnedSha(pinFile, fsImpl);
     const hasInstaller = fsImpl.existsSync(installer);
     if (!current) {
-      if (state.status !== 'unsupported' || state.supported || state.checkedAt !== 0) {
+      if (state.status !== 'unsupported' || state.supported || state.hasInstaller !== hasInstaller || state.checkedAt !== 0) {
         emit({ supported: false, status: 'unsupported', current: '', latest: '', latestSha: '', checkedAt: 0, hasInstaller, message: '' });
       }
       return getSnapshot();

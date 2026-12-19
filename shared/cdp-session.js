@@ -93,12 +93,13 @@ function createTargetInjector({ log = () => {}, settleMs = INJECT_SETTLE_MS, tim
         resolve(ok);
       };
       try { ws = new WebSocketImpl(target.webSocketDebuggerUrl); } catch { return resolve(false); }
-      const handle = { ws, scriptIdentifier: null, nextId: 0, addMsgId: null };
+      const handle = { ws, scriptIdentifier: null, nextId: 0, addMsgId: null, pendingAddIds: new Set() };
       timer = setTimeout(() => finish(false), timeoutMs);
       ws.onopen = () => {
         if (closed) return finish(false);
         try {
           handle.addMsgId = sendOn(handle, 'Page.addScriptToEvaluateOnNewDocument', { source });
+          handle.pendingAddIds.add(handle.addMsgId);
           sendOn(handle, 'Runtime.evaluate', { expression: source });
         } catch { return finish(false); }
         clearTimeout(timer);
@@ -111,8 +112,17 @@ function createTargetInjector({ log = () => {}, settleMs = INJECT_SETTLE_MS, tim
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data);
-          if (handle.addMsgId && msg.id === handle.addMsgId && msg.result?.identifier) {
-            handle.scriptIdentifier = msg.result.identifier;
+          if (msg.id && handle.pendingAddIds.has(msg.id)) {
+            handle.pendingAddIds.delete(msg.id);
+            const id = msg.result?.identifier;
+            if (id) {
+              if (msg.id === handle.addMsgId) {
+                handle.scriptIdentifier = id;
+              } else {
+                // Superseded by a newer reload() before this reply arrived: remove the stale script immediately.
+                try { sendOn(handle, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: id }); } catch {}
+              }
+            }
           }
         } catch {}
       };
@@ -124,6 +134,7 @@ function createTargetInjector({ log = () => {}, settleMs = INJECT_SETTLE_MS, tim
       ws.onerror = () => {
         closed = true;
         if (handles.get(target.id) === handle) handles.delete(target.id);
+        try { ws.close(); } catch {}
         finish(false);
       };
     });
@@ -132,12 +143,18 @@ function createTargetInjector({ log = () => {}, settleMs = INJECT_SETTLE_MS, tim
   function reload(target, source) {
     const handle = handles.get(target.id);
     if (!handle || !handle.ws) return false;
+    if (typeof handle.ws.readyState === 'number' && handle.ws.readyState !== 1) {
+      handles.delete(target.id);
+      try { handle.ws.close(); } catch {}
+      return false;
+    }
     try {
       if (handle.scriptIdentifier) {
         sendOn(handle, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: handle.scriptIdentifier });
         handle.scriptIdentifier = null;
       }
       handle.addMsgId = sendOn(handle, 'Page.addScriptToEvaluateOnNewDocument', { source });
+      handle.pendingAddIds.add(handle.addMsgId);
       sendOn(handle, 'Runtime.evaluate', { expression: source });
       return true;
     } catch (e) {

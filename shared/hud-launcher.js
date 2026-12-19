@@ -19,8 +19,9 @@ function createHudLoader(hudPath, buildPrefix = () => '') {
         }
         const mt = fs.statSync(hudPath).mtimeMs;
         if (mt === mtime) return false;
+        const nextSource = `${buildPrefix()}\n${fs.readFileSync(hudPath, 'utf8')}`;
         mtime = mt;
-        source = `${buildPrefix()}\n${fs.readFileSync(hudPath, 'utf8')}`;
+        source = nextSource;
         return true;
       } catch {
         return false;
@@ -99,30 +100,31 @@ async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin
 }
 
 function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = () => {}, checkEveryTicks = 1800 } = {}) {
-  let dirty = true;
+  let version = 1;
+  let pushedVersion = 0;
   updater.checkUpdate().catch(() => {});
 
   return {
-    markDirty() { dirty = true; },
-    onChange() { dirty = true; },
+    markDirty() { version += 1; },
+    onChange() { version += 1; },
     async step(list, { hasTarget, tick, enabled = true } = {}) {
       if (!enabled) return;
       if (tick > 0 && tick % checkEveryTicks === 0) updater.checkUpdate().catch(() => {});
-      if (dirty) {
+      const targets = list.filter(hasTarget);
+      if (version !== pushedVersion) {
+        const pushVer = version;
         const snap = JSON.stringify(updater.getSnapshot());
-        ensureOwner();
+        if (targets.length) ensureOwner();
         let allOk = true;
-        let pushedAny = false;
-        for (const t of list) {
-          if (!hasTarget(t)) continue;
-          pushedAny = true;
+        for (const t of targets) {
           const ok = await evaluate(t, `window.__agentToolSkills && window.__agentToolSkills(${snap})`);
           if (!ok) allOk = false;
         }
-        if (pushedAny && allOk) dirty = false;
+        if (targets.length && allOk && pushVer > pushedVersion) pushedVersion = pushVer;
       }
-      for (const t of list) {
-        if (!hasTarget(t)) continue;
+      if (!targets.length || !updater.getSnapshot().supported) return;
+      ensureOwner();
+      for (const t of targets) {
         const act = await evalValue(t, '(()=>{const a=window.__agentToolSkillsAction;window.__agentToolSkillsAction=null;return a||"";})()');
         if (act === 'check' || act === 'update') {
           log(`skills action requested: ${act}`);

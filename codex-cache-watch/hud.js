@@ -155,7 +155,7 @@
       : s.status === 'update_available' ? (s.hasInstaller === false ? t('有新版本（缺安裝器）', 'Update (installer missing)') : `${t('有新版本', 'Update')}: ${esc(s.latest)}`)
       : s.status === 'up_to_date' ? t('已是最新', 'Up to date')
       : s.status === 'updated' ? (s.message ? t('外掛已更新（正本未改）', 'Plugin updated (pin unchanged)') : t('已更新', 'Updated'))
-      : s.status === 'error' ? `${t('檢查失敗', 'Failed')}${s.message ? ': ' + esc(s.message) : ''}`
+      : s.status === 'error' ? `${t('失敗', 'Failed')}${s.message ? ': ' + esc(s.message) : ''}`
       : t('尚未檢查', 'Not checked');
     const busy = s.status === 'checking' || s.status === 'updating';
     const btn = busy ? '' : (s.status === 'update_available' && s.hasInstaller !== false)
@@ -177,7 +177,7 @@
     if (typeof document.querySelectorAll !== 'function') return null;
     for (const el of document.querySelectorAll('div')) {
       const r = visibleRect(el);
-      if (!r || r.top !== 0 || r.left !== 0 || r.height < 36 || r.height > 56) continue;
+      if (!r || Math.abs(r.top) > 1 || Math.abs(r.left) > 1 || r.height < 36 || r.height > 90) continue;
       if (typeof getComputedStyle === 'function' && getComputedStyle(el).zIndex === '40') return el;
     }
     return null;
@@ -255,7 +255,7 @@
     root = document.createElement('div');
     root.id = 'codex-cache-hud';
     root.dataset.gen = GEN;
-    root.innerHTML = `<span class="quota"></span><div class="pill" role="button" tabindex="0">${t('快取', 'Cache')} <b>…</b></div><button type="button" class="skills-dot" hidden>↑</button><div class="box">${t('讀取中…', 'Loading…')}</div>`;
+    root.innerHTML = `<span class="quota"></span><div class="pill" role="button" tabindex="0">${t('快取', 'Cache')} <b>…</b></div><button type="button" class="skills-dot" aria-label="${t('技能有更新', 'Skills update available')}" hidden>↑</button><div class="box">${t('讀取中…', 'Loading…')}</div>`;
     root.onclick = (e) => {
       e.stopPropagation();
       if (e.target?.closest?.('.skills-dot')) {

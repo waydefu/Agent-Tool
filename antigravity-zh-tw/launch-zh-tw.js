@@ -33,7 +33,8 @@ const payloadZh = LANG === 'en' ? '' : `(() => {\n${buildPreloadFragment(loadLoc
 // 與本資料夾同層的 agy-cache-watch（本機在 ~/.gemini 下，repo 裡也是同層）。
 const CACHE_DIR = path.join(__dirname, '..', 'agy-cache-watch');
 const HUD = path.join(CACHE_DIR, 'hud.js');
-const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};\n${payloadZh}`);
+const zhPayload = () => `window.__agentToolLang = ${JSON.stringify(LANG)};\n${payloadZh}`;
+const hudLoader = createHudLoader(HUD, zhPayload);
 hudLoader.load();
 
 const evaluate = evaluateTarget;
@@ -149,18 +150,19 @@ const injector = createTargetInjector({ log });
       misses = 0;
       const hudChanged = hudLoader.load();
       const hud = hudLoader.get();
+      const injectPayload = hud || zhPayload();
       let newlyInjected = false;
       for (const t of list) {
         if (injector.has(t.id) || !isAntigravityPage(t)) continue;
         ensureOwner();
-        if (await injector.inject(t, hud)) { newlyInjected = true; skillsBridge.markDirty(); log('injected approved app target'); }
+        if (await injector.inject(t, injectPayload)) { newlyInjected = true; skillsBridge.markDirty(); log('injected approved app target'); }
       }
-      if (hud && hudChanged) {
+      if (hudChanged) {
         ensureOwner();
         for (const t of list) {
-          if (injector.has(t.id) && isAntigravityPage(t) && injector.reload(t, hud)) {
+          if (injector.has(t.id) && isAntigravityPage(t) && injector.reload(t, injectPayload)) {
             skillsBridge.markDirty();
-            log('reloaded updated hud.js into app target');
+            log(hud ? 'reloaded updated hud.js into app target' : 'reloaded zh-TW payload without hud.js');
           }
         }
       }
