@@ -104,7 +104,7 @@ test('createSkillsUpdater reports error honestly on network failure and runs ins
   snap = await updater.handleAction('update');
   assert.equal(snap.status, 'updated');
   assert.match(snap.message, /pin unchanged/);
-  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', '/fake/install-claude.sh', SHA_B, '/fake/hud-update.log']]);
+  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', '/fake/install-claude.sh', SHA_B, path.join('/fake', 'hud-update.log')]]);
 });
 
 test('createSkillsUpdater fails cleanly when installer script is missing', async () => {
