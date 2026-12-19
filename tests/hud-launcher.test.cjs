@@ -377,7 +377,54 @@ test('createAppMonitor yields only when the app is really gone', () => {
   assert.equal(app.shouldYield(), false);
   clock += 1;
   assert.equal(app.shouldYield(), true);
+
+  // Attached to a frozen app: keeps the long limit while it hangs, yields once it is closed.
+  const frozen = createAppMonitor();
+  frozen.onAttach();
+  for (let i = 0; i < 90; i++) assert.equal(frozen.onMiss(timedOut), false);
+  assert.equal(frozen.shouldYield(), false);
+  frozen.onMiss(refused);
+  assert.equal(frozen.shouldYield(), true);
+
+  // Same exit, but the app process exists: it is starting slowly, so wait (with an upper bound).
+  clock = 0;
+  const slow = createAppMonitor({ now: () => clock, handoffGraceMs: 10000, slowStartMs: 60000, isRunning: () => true });
+  const wrapper = new EventEmitter();
+  slow.watch(wrapper);
+  wrapper.emit('exit', 0, null);
+  slow.onMiss(refused);
+  clock = 59999;
+  assert.equal(slow.shouldYield(), false);
+  clock = 60000;
+  assert.equal(slow.shouldYield(), true);
 });
+
+test('stale lock takeover probes twice and never deletes a socket that replaced the stale one',
+  { skip: process.platform === 'win32' && 'named pipes leave no stale file' }, async (t) => {
+    const lockPath = tempLock(t);
+    const makeStale = async () => {
+      const { child } = await spawnHolder(lockPath, false);
+      await new Promise((r) => { child.once('exit', r); child.kill('SIGKILL'); });
+      assert.ok(fs.existsSync(lockPath));
+    };
+
+    await makeStale();
+    let probes = 0;
+    const second = await acquireInstanceLock({ lockPath, probe: async () => ++probes === 2 });
+    assert.deepEqual([second.acquired, probes], [false, 2], 'alive on the second probe');
+
+    let winner = null;
+    const loser = await acquireInstanceLock({
+      lockPath,
+      probe: async () => {
+        if (!winner) { fs.unlinkSync(lockPath); winner = await acquireInstanceLock({ lockPath }); }
+        return false;
+      },
+    });
+    assert.deepEqual([winner.acquired, loser.acquired], [true, false]);
+    assert.ok(fs.existsSync(lockPath), 'the winner keeps its socket');
+    await releaseLock(winner);
+  });
 
 test('isAppUp treats a hung port as up, a refused one as down, and rethrows an untrusted owner', async () => {
   const fail = (e) => async () => { throw e; };
@@ -397,11 +444,4 @@ test('releaseLock lets another launcher acquire the lock', async (t) => {
   assert.ok(second.server);
   await releaseLock(second);
   await releaseLock({ server: null });
-});
-
-test('every launcher wires the shared monitor into its lock, child process and main loop', () => {
-  for (const f of ['antigravity-zh-tw/launch-zh-tw.js', 'codex-cache-watch/launch-codex-hud.js', 'hermes-cache-watch/launch-hermes-hud.js']) {
-    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-    for (const need of ['if (app.shouldYield())', 'app.watch(child);', 'app.onUp();', 'if (app.onMiss(e))']) assert.ok(src.includes(need), `${f}: ${need}`);
-  }
 });

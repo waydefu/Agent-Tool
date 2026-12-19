@@ -161,7 +161,7 @@ function isMainPage(t) {
 
 (async () => {
   let up = false;
-  const app = createAppMonitor();
+  const app = createAppMonitor({ isRunning: isChatGptRunning });
   let initialList = [];
   // 擁有者檢查逾時不代表沒有除錯埠：重試幾次，仍逾時就視為已啟動，交給主迴圈繼續重試，不提示重啟。
   for (let attempt = 0; attempt < 3 && !up; attempt++) {
@@ -190,7 +190,7 @@ function isMainPage(t) {
     isUp: () => isAppUp(targets).catch(() => { log('refused untrusted CDP listener'); process.exit(1); }),
     onYieldRequest: () => { if (app.shouldYield()) { log('app is closed; yielding to a new launcher'); process.exit(0); } },
   };
-  const lock = await acquireLauncherLock(lockOpts);
+  let lock = await acquireLauncherLock(lockOpts);
   if (!lock.acquired) {
     log('another launcher instance is already running; exiting');
     process.exit(0);
@@ -206,7 +206,8 @@ function isMainPage(t) {
         log('user chose to activate existing window');
         process.exit(0);
       }
-      if (!(await acquireLauncherLock(lockOpts)).acquired) {
+      lock = await acquireLauncherLock(lockOpts);
+      if (!lock.acquired) {
         log('another launcher instance took over; exiting');
         process.exit(0);
       }
@@ -223,6 +224,7 @@ function isMainPage(t) {
       }
       if (isChatGptRunning()) {
         log('ChatGPT still running (busy), aborting restart');
+        await releaseLock(lock);
         if (IS_MAC) macDialog('ChatGPT / Codex HUD', LANG === 'en'
           ? 'ChatGPT did not quit (it may be asking you to confirm). Nothing was force-closed. Quit it yourself (⌘Q), then start the launcher again.'
           : 'ChatGPT 沒有結束（可能正在等你確認）。沒有強制關閉任何東西。請自行結束（⌘Q）後再啟動一次。');
@@ -232,6 +234,7 @@ function isMainPage(t) {
     const exe = resolveExe();
     if (IS_MAC && !exe) {
       log('ChatGPT.app / Codex.app (Electron) not found in /Applications or ~/Applications; set AGENT_TOOL_CHATGPT_EXE');
+      await releaseLock(lock);
       macDialog('ChatGPT / Codex HUD', LANG === 'en'
         ? 'The ChatGPT desktop app with Codex (ChatGPT.app, or an older Codex.app) was not found in /Applications or ~/Applications. ChatGPT Classic is not supported. Move the app there, or set AGENT_TOOL_CHATGPT_EXE.'
         : '在 /Applications 或 ~/Applications 找不到內建 Codex 的 ChatGPT 桌面版（ChatGPT.app，或較舊的 Codex.app）；不支援 ChatGPT Classic。請把 App 移到那裡，或設定 AGENT_TOOL_CHATGPT_EXE。');
@@ -249,6 +252,7 @@ function isMainPage(t) {
     }
   }
 
+  if (up) app.onAttach();
   let tick = 0;
   let skillsBridge = null;
   const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
