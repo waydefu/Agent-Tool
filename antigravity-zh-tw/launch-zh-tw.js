@@ -8,9 +8,11 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard } = require('../shared/cdp-owner');
 const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
-const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
+const { createSkillsUpdater } = require('../shared/skills-update');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, createSkillsBridge } = require('../shared/hud-launcher');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
 const OWNER_TTL_MS = 300000;
@@ -31,10 +33,12 @@ const payloadZh = LANG === 'en' ? '' : `(() => {\n${buildPreloadFragment(loadLoc
 // 與本資料夾同層的 agy-cache-watch（本機在 ~/.gemini 下，repo 裡也是同層）。
 const CACHE_DIR = path.join(__dirname, '..', 'agy-cache-watch');
 const HUD = path.join(CACHE_DIR, 'hud.js');
-const hud = fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '';
-const payload = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + payloadZh + '\n' + hud;
+const zhPayload = () => `window.__agentToolLang = ${JSON.stringify(LANG)};\n${payloadZh}`;
+const hudLoader = createHudLoader(HUD, zhPayload);
+hudLoader.load();
 
 const evaluate = evaluateTarget;
+const evalValue = (target, expression) => evaluateTarget(target, expression, { returnByValue: true });
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -105,11 +109,24 @@ function isAntigravityPage(t) {
   } catch { return false; }
 }
 
-const done = new Set();
-const inject = (target) => injectTarget(target, payload, () => done.delete(target.id));
+const injector = createTargetInjector({ log });
 
 (async () => {
-  const { up } = await pickPort();
+  let { up } = await pickPort();
+  const app = createAppMonitor();
+  const lockOpts = {
+    name: 'antigravity',
+    port: PORT,
+    log,
+    isUp: () => isAppUp(targets).catch(() => { log('refused untrusted CDP listener'); process.exit(1); }),
+    onYieldRequest: () => { if (app.shouldYield()) { log('app is closed; yielding to a new launcher'); process.exit(0); } },
+  };
+  const lock = await acquireLauncherLock(lockOpts);
+  if (!lock.acquired) {
+    log('another launcher instance is already running; exiting');
+    process.exit(0);
+  }
+  up = lock.up;
   if (!up) {
     if (!EXE) {
       log('Antigravity.app not found in /Applications or ~/Applications; set AGENT_TOOL_ANTIGRAVITY_EXE');
@@ -122,41 +139,61 @@ const inject = (target) => injectTarget(target, payload, () => done.delete(targe
     try {
       const child = spawn(EXE, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore' });
       child.on('error', (e) => { log('Antigravity launch failed: ' + String(e.code || 'unknown')); process.exit(1); });
+      app.watch(child);
       child.unref();
     } catch (e) {
       log('Antigravity launch failed: ' + String(e.code || 'unknown'));
       process.exit(1);
     }
   }
-  let misses = 0;
-  let seen = false;
   let tick = 0;
+  let skillsBridge = null;
+  const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
+  skillsBridge = createSkillsBridge({ updater: skillsUpdater, evaluate, evalValue, ensureOwner, log });
   for (;;) {
     try {
       const list = await targets();
       if (!list.length) ensureOwner.invalidate();
-      seen = true;
-      misses = 0;
+      app.onUp();
+      const hudChanged = hudLoader.load();
+      const hud = hudLoader.get();
+      const injectPayload = hud || zhPayload();
+      let newlyInjected = false;
       for (const t of list) {
-        if (done.has(t.id) || !isAntigravityPage(t)) continue;
+        if (injector.has(t.id) || !isAntigravityPage(t)) continue;
         ensureOwner();
-        if (await inject(t)) { done.add(t.id); log('injected approved app target'); }
+        if (await injector.inject(t, injectPayload)) { newlyInjected = true; skillsBridge.markDirty(); log('injected approved app target'); }
       }
+      if (hudChanged) {
+        ensureOwner();
+        for (const t of list) {
+          if (injector.has(t.id) && isAntigravityPage(t) && injector.reload(t, injectPayload)) {
+            skillsBridge.markDirty();
+            log(hud ? 'reloaded updated hud.js into app target' : 'reloaded zh-TW payload without hud.js');
+          }
+        }
+      }
+      await skillsBridge.step(list, {
+        hasTarget: (t) => injector.has(t.id) && isAntigravityPage(t),
+        tick,
+        enabled: !!hud,
+      });
       // 每 30 秒（第一次立即）更新快取命中面板。
-      if (hud && tick++ % 15 === 0) {
+      const shouldPushCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
+      tick++;
+      if (shouldPushCache) {
         const json = await cacheData();
         if (json) {
           ensureOwner();
-          for (const t of list) if (done.has(t.id) && isAntigravityPage(t)) await evaluate(t, `window.__agyCacheHud && window.__agyCacheHud(${json})`);
+          for (const t of list) if (injector.has(t.id) && isAntigravityPage(t)) await evaluate(t, `window.__agyCacheHud && window.__agyCacheHud(${json})`);
         }
       }
     } catch (e) {
       if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
       if (e.code === 'CDP_CHECK_TIMEOUT') { log('CDP owner check timed out; retrying'); await sleep(2000); continue; }
       ensureOwner.invalidate();
-      misses += 1;
       // 還沒啟動完成時最多等 3 分鐘；啟動過後連續 20 秒連不上就視為 App 已關閉。
-      if ((seen && misses > 10) || (!seen && misses > 90)) { log('exit'); process.exit(0); }
+      if (app.onMiss(e)) { log('exit'); process.exit(0); }
     }
     await sleep(2000);
   }

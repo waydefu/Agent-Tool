@@ -3,12 +3,22 @@
 (() => {
   const GEN = String(Date.now()); window.__agyHudGen = GEN;
   const css = `
-#agy-cache-hud{position:fixed;top:8px;right:150px;z-index:2147483000;font:12px/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:8px;user-select:none}
+#agy-cache-hud{position:fixed;top:11px;right:172px;z-index:40;font:12px/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:8px;user-select:none}
+#agy-cache-hud.compact .quota{display:none}
 #agy-cache-hud .quota{font-size:11px;color:#9a9aa3;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:3px}
 #agy-cache-hud .quota b{font-weight:600}#agy-cache-hud .quota svg{display:block}#agy-cache-hud .quota .sep{margin:0 4px;color:#55555c}
-#agy-cache-hud .pill{cursor:pointer;padding:2px 9px;border-radius:11px;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap}
+#agy-cache-hud .pill{cursor:pointer;padding:2px 9px;border-radius:11px;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;display:flex;align-items:center;gap:5px}
 #agy-cache-hud .pill:hover{background:#34343c}#agy-cache-hud .pill b{font-weight:600}
-#agy-cache-hud .box{display:none;position:absolute;right:0;top:26px;width:378px;max-height:80vh;overflow:auto;padding:12px 14px;background:#232328;border:1px solid #3a3a42;border-radius:10px;box-shadow:0 8px 24px #000a}
+#agy-cache-hud .ctx-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex-shrink:0}
+#agy-cache-hud .pill-sep{color:#6e6e78;margin:0 1px}
+#agy-cache-hud .pill:focus-visible,#agy-cache-hud .tab:focus-visible,#agy-cache-hud .link:focus-visible,#agy-cache-hud .skills-dot:focus-visible{outline:1px solid #79b8ff;outline-offset:1px}
+#agy-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:18px;height:18px;line-height:1;font-size:11px;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+#agy-cache-hud .skills-dot[hidden]{display:none}
+#agy-cache-hud .skills-dot:hover{background:#25426b;color:#fff}
+#agy-cache-hud .skills-banner{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 8px;padding:5px 8px;background:#1c2a40;border:1px solid #2e4e7a;border-radius:6px;font-size:11.5px;color:#c9dcf7}
+#agy-cache-hud .skills-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid #32323a;font-size:11px;color:#8b8b94}
+#agy-cache-hud .skills-banner .link,#agy-cache-hud .skills-foot .link{margin:0}
+#agy-cache-hud .box{display:none;position:absolute;right:0;top:26px;width:378px;max-width:calc(100vw - 16px);max-height:80vh;overflow:auto;padding:12px 14px;background:#232328;border:1px solid #3a3a42;border-radius:10px;box-shadow:0 8px 24px #000a}
 #agy-cache-hud.open .box{display:block}
 #agy-cache-hud .tabs{display:flex;gap:6px;margin-bottom:10px;background:#19191d;padding:3px;border-radius:8px;border:1px solid #32323a}
 #agy-cache-hud .tab{flex:1;text-align:center;padding:4px 0;border-radius:6px;cursor:pointer;color:#9a9aa3;font-size:12px;font-weight:500}
@@ -51,6 +61,9 @@
     '使用者規則 (Rules)': 'User rules', '子代理定義 (Subagents)': 'Subagent definitions' };
   const cat = (name) => LANG === 'en' ? (categories[name] || name) : name;
   const color = (h) => (h >= 70 ? '#2f81f7' : h >= 40 ? '#d29922' : '#f85149');
+  const ctxColor = (p) => (p >= 90 ? '#f85149' : p >= 75 ? '#d29922' : '#4a4a55');
+  const ctxTextColor = (p) => (p >= 90 ? '#f85149' : p >= 75 ? '#d29922' : '#d2d2d8');
+  const pctInt = (v) => Math.round(Number(v) || 0);
   const wan = (n) => {
     const v = Number(n || 0);
     if (LANG === 'en') return Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
@@ -73,24 +86,198 @@
     return '';
   };
   let root, data = null, shown = '', activeTab = 'cache', inspectId = '', expanded = new Set(), openFolds = new Set(), openKids = new Set(), openCurKids = false;
+  let skillsState = null, listenersBound = false;
+  let lastFullWidth = 0, trackRaf = 0, trackUntil = 0, layoutObserver = null, observedTargets = [];
+
+  function syncSkillsDot() {
+    if (!root || typeof root.querySelector !== 'function') return;
+    const dot = root.querySelector('.skills-dot');
+    if (!dot) return;
+    const avail = !!(skillsState && skillsState.supported && skillsState.status === 'update_available');
+    dot.hidden = !avail;
+    if (avail) dot.title = `${t('技能有更新', 'Skills update available')}: ${skillsState.current} → ${skillsState.latest}`;
+  }
+  function triggerSkills(action) {
+    if (!skillsState || !skillsState.supported) return;
+    if (action === 'update' && skillsState.hasInstaller === false) return;
+    window.__agentToolSkillsAction = action;
+    skillsState = { ...skillsState, status: action === 'update' ? 'updating' : 'checking', message: '' };
+    syncSkillsDot();
+    if (data) render();
+  }
+  function renderSkillsBanner() {
+    if (!skillsState || !skillsState.supported || skillsState.status !== 'update_available') return '';
+    const act = skillsState.hasInstaller === false
+      ? `<span class="muted">${t('找不到安裝器', 'Installer missing')}</span>`
+      : `<button type="button" class="link" data-skills-update="1">${t('更新', 'Update')}</button>`;
+    return `<div class="skills-banner"><span>${t('技能有更新', 'Skills update')} (${esc(skillsState.current)} → ${esc(skillsState.latest)})</span>${act}</div>`;
+  }
+  function renderSkillsFoot() {
+    if (!skillsState || !skillsState.supported) return '';
+    const s = skillsState;
+    const txt = s.status === 'checking' ? t('檢查中…', 'Checking…')
+      : s.status === 'updating' ? t('更新中…', 'Updating…')
+      : s.status === 'update_available' ? (s.hasInstaller === false ? t('有新版本（缺安裝器）', 'Update (installer missing)') : `${t('有新版本', 'Update')}: ${esc(s.latest)}`)
+      : s.status === 'up_to_date' ? t('已是最新', 'Up to date')
+      : s.status === 'updated' ? (s.message ? t('外掛已更新（正本未改）', 'Plugin updated (pin unchanged)') : t('已更新', 'Updated'))
+      : s.status === 'error' ? `${t('失敗', 'Failed')}${s.message ? ': ' + esc(s.message) : ''}`
+      : t('尚未檢查', 'Not checked');
+    const busy = s.status === 'checking' || s.status === 'updating';
+    const btn = busy ? '' : (s.status === 'update_available' && s.hasInstaller !== false)
+      ? `<button type="button" class="link" data-skills-update="1">${t('更新', 'Update')}</button>`
+      : `<button type="button" class="link" data-skills-check="1">${t('檢查', 'Check')}</button>`;
+    return `<div class="skills-foot"><span title="${esc(s.message || '')}">${t('技能', 'Skills')} ${esc(s.current || '')} · ${txt}</span>${btn}</div>`;
+  }
+
+  // 取得元素的可見矩形；寬或高為 0 時視為不可見。
+  function visibleRect(el) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    const r = el.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? r : null;
+  }
+
+  // 優先對齊主窗格標題列右側工具列（more actions / toggle overview panel），右側欄展開時會自動跟著左移。
+  // 找不到工具列（歡迎頁／無對話）時退回右上角可見控制鈕中最左側者。
+  function findAnchor() {
+    const tb = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
+    const tbRect = visibleRect(tb);
+    let anchor = null, bar = null;
+    if (tbRect) {
+      const btns = typeof tb.querySelectorAll === 'function'
+        ? [...tb.querySelectorAll('button, [role="button"]')].map(visibleRect).filter(Boolean).sort((a, b) => a.left - b.left)
+        : [];
+      const firstBtn = btns[0];
+      anchor = firstBtn
+        ? { left: firstBtn.left, top: tbRect.top, height: tbRect.height }
+        : { left: tbRect.left, top: tbRect.top, height: tbRect.height };
+      bar = tb.parentElement || null;
+    }
+    const ctrls = [
+      document.querySelector('[data-testid="toggle-maximize-pane"]'),
+      document.querySelector('[data-testid="toggle-aux-sidebar"]'),
+      document.querySelector('[data-testid="custom-window-controls"]'),
+    ].map(visibleRect).filter((r) => r && r.top < 60 && r.bottom > 0);
+    if (!anchor) {
+      const auxNewTab = visibleRect(document.querySelector('[data-testid="side-panel-new-tab-button"]'));
+      const candidates = auxNewTab && auxNewTab.top < 60 && auxNewTab.bottom > 0 ? [...ctrls, auxNewTab] : ctrls;
+      const leftMost = candidates.sort((a, b) => a.left - b.left)[0];
+      if (!leftMost) return null;
+      return { left: leftMost.left, top: leftMost.top, height: leftMost.height, bar: null };
+    }
+    // 防護：即使標題列 padding 改變，也不讓 HUD 右緣撞上同高度的右上角浮動控制鈕。
+    const aMid = anchor.top + anchor.height / 2;
+    for (const c of ctrls) {
+      if (aMid >= c.top && aMid <= c.bottom) anchor.left = Math.min(anchor.left, c.left);
+    }
+    return { ...anchor, bar };
+  }
+
+  function place() {
+    const winW = typeof window.innerWidth === 'number' ? window.innerWidth : null;
+    if (!root || !root.style || winW === null) return;
+    const a = findAnchor();
+    const box = root.querySelector?.('.box');
+    if (!a) {
+      root.style.top = '';
+      root.style.right = '';
+      if (box && box.style) box.style.right = '';
+      if (root.classList && typeof root.classList.remove === 'function') root.classList.remove('compact');
+      return;
+    }
+    const right = Math.max(8, Math.round(winW - a.left + 8));
+    root.style.right = `${right}px`;
+    const h = root.offsetHeight || 24;
+    root.style.top = `${Math.max(4, Math.round(a.top + (a.height - h) / 2))}px`;
+
+    // 空間保護：主窗格太窄時暫時隱藏額度環，保留快取藥丸不遮擋左側標題。
+    if (root.classList && typeof root.classList.contains === 'function') {
+      const barRect = a.bar ? visibleRect(a.bar) : null;
+      const compact = root.classList.contains('compact');
+      if (barRect) {
+        const crumbRect = visibleRect(a.bar.firstElementChild);
+        const minLeft = Math.min(crumbRect ? crumbRect.right + 12 : barRect.left + 12, barRect.left + 140);
+        const avail = a.left - 8 - minLeft;
+        if (!compact && root.offsetWidth > 0) lastFullWidth = root.offsetWidth;
+        if (lastFullWidth > 0) {
+          if (!compact && avail < lastFullWidth) root.classList.add('compact');
+          else if (compact && avail >= lastFullWidth + 24) root.classList.remove('compact');
+        }
+      } else if (compact) {
+        root.classList.remove('compact');
+      }
+    }
+    // 避免極窄視窗展開下拉面板時超出左側邊界。
+    if (box && box.style) {
+      const hudRight = winW - right;
+      const maxW = Math.min(378, winW - 16);
+      const overflowLeft = maxW + 8 - hudRight;
+      box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, right - 8))}px` : '';
+    }
+  }
+
+  function trackPlace(ms = 1200) {
+    place();
+    if (typeof requestAnimationFrame !== 'function') return;
+    trackUntil = Math.max(trackUntil, Date.now() + ms);
+    if (trackRaf) return;
+    const step = () => {
+      if (window.__agyHudGen !== GEN) { trackRaf = 0; return; }
+      place();
+      if (Date.now() < trackUntil) trackRaf = requestAnimationFrame(step);
+      else trackRaf = 0;
+    };
+    trackRaf = requestAnimationFrame(step);
+  }
+
+  function observeLayout() {
+    if (typeof ResizeObserver !== 'function') return;
+    if (window.__agyHudGen !== GEN) {
+      if (layoutObserver) { layoutObserver.disconnect(); layoutObserver = null; observedTargets = []; }
+      return;
+    }
+    const tb = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
+    const targets = [tb, tb?.parentElement, document.querySelector('[data-testid="aux-pane-split"]')].filter(Boolean);
+    const same = targets.length === observedTargets.length && targets.every((el, idx) => el === observedTargets[idx]);
+    if (same) return;
+    if (layoutObserver) layoutObserver.disconnect();
+    observedTargets = targets;
+    if (!targets.length) { layoutObserver = null; return; }
+    layoutObserver = new ResizeObserver(() => {
+      if (window.__agyHudGen !== GEN) { layoutObserver.disconnect(); layoutObserver = null; observedTargets = []; return; }
+      place();
+    });
+    for (const el of targets) layoutObserver.observe(el);
+  }
 
   function mount() {
+    if (window.__agyHudGen !== GEN) return null;
     if (root && document.body.contains(root)) return root;
     if (!document.body || !document.head) return null;
     document.querySelectorAll('#agy-cache-hud, #agy-cache-hud-style').forEach((el) => el.remove());
     const st = document.createElement('style'); st.id = 'agy-cache-hud-style';
     st.textContent = css + `#agy-cache-hud:not([data-gen="${GEN}"]){display:none!important}`; document.head.appendChild(st);
     root = document.createElement('div'); root.id = 'agy-cache-hud'; root.dataset.gen = GEN;
-    root.innerHTML = `<span class="quota"></span><div class="pill">${t('快取', 'Cache')} <b>…</b></div><div class="box">${t('讀取中…', 'Loading…')}</div>`;
-    root.onclick = (e) => e.stopPropagation();
-    root.querySelector('.pill').onclick = () => root.classList.toggle('open');
+    root.innerHTML = `<span class="quota"></span><div class="pill" role="button" tabindex="0">${t('快取', 'Cache')} <b>…</b></div><button type="button" class="skills-dot" aria-label="${t('技能有更新', 'Skills update available')}" hidden>↑</button><div class="box">${t('讀取中…', 'Loading…')}</div>`;
+    root.onclick = (e) => {
+      e.stopPropagation();
+      if (e.target?.closest?.('.skills-dot')) {
+        root.classList.add('open');
+        activeTab = 'cache';
+        render(true);
+      }
+    };
+    const pillEl = root.querySelector('.pill');
+    pillEl.onclick = () => root.classList.toggle('open');
+    pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); } };
     root.querySelector('.box').onclick = (e) => {
+      if (e.target.closest('[data-skills-check]')) { triggerSkills('check'); return; }
+      if (e.target.closest('[data-skills-update]')) { triggerSkills('update'); return; }
       const collapseEl = e.target.closest('[data-collapse-all]');
       if (collapseEl) { expanded.clear(); openKids.clear(); openFolds.clear(); openCurKids = false; render(); return; }
       const ctxEl = e.target.closest('[data-ctx-id]');
-      if (ctxEl) { inspectId = ctxEl.getAttribute('data-ctx-id'); activeTab = 'context'; render(); return; }
+      if (ctxEl) { inspectId = ctxEl.getAttribute('data-ctx-id'); activeTab = 'context'; render(true); return; }
       const tabEl = e.target.closest('[data-tab]');
-      if (tabEl) { activeTab = tabEl.getAttribute('data-tab'); render(); return; }
+      if (tabEl) { activeTab = tabEl.getAttribute('data-tab'); render(true); return; }
       const foldEl = e.target.closest('[data-fold]');
       if (foldEl) { const fk = foldEl.getAttribute('data-fold'); openFolds.has(fk) ? openFolds.delete(fk) : openFolds.add(fk); render(); return; }
       const curKidsEl = e.target.closest('[data-cur-kids]');
@@ -103,19 +290,57 @@
     root.querySelector('.box').onchange = (e) => {
       if (e.target.matches('[data-ctx-picker]')) { inspectId = e.target.value; render(); }
     };
-    if (typeof document.addEventListener === 'function') {
-      const closeOut = (e) => {
-        if (window.__agyHudGen !== GEN) return document.removeEventListener('click', closeOut);
-        if (root && !root.contains(e.target)) root.classList.remove('open');
-      };
-      const closeEsc = (e) => {
-        if (window.__agyHudGen !== GEN) return document.removeEventListener('keydown', closeEsc);
-        if (e.key === 'Escape' && root) root.classList.remove('open');
-      };
-      document.addEventListener('click', closeOut);
-      document.addEventListener('keydown', closeEsc);
+    if (!listenersBound) {
+      listenersBound = true;
+      if (typeof document.addEventListener === 'function') {
+        const closeOut = (e) => {
+          if (window.__agyHudGen !== GEN) return document.removeEventListener('click', closeOut);
+          if (root && !root.contains(e.target)) root.classList.remove('open');
+        };
+        const closeEsc = (e) => {
+          if (window.__agyHudGen !== GEN) return document.removeEventListener('keydown', closeEsc);
+          if (e.key === 'Escape' && root) root.classList.remove('open');
+        };
+        const onToggleClick = (e) => {
+          if (window.__agyHudGen !== GEN) return document.removeEventListener('click', onToggleClick, true);
+          if (e.target?.closest?.('[data-testid="toggle-aux-sidebar"], [data-testid="sidebar-toggle"], [data-testid="toggle-maximize-pane"]')) {
+            trackPlace(1200);
+          }
+        };
+        const onTransition = (e) => {
+          if (window.__agyHudGen !== GEN) {
+            document.removeEventListener('transitionrun', onTransition);
+            document.removeEventListener('transitionend', onTransition);
+            return;
+          }
+          if (e.target?.matches?.('[data-testid="pane-titlebar-toolbar"], [data-testid="pane-titlebar-toolbar"] *')) {
+            if (e.type === 'transitionrun') trackPlace(1200);
+            else place();
+          }
+        };
+        const onVis = () => {
+          if (window.__agyHudGen !== GEN) return document.removeEventListener('visibilitychange', onVis);
+          if (!document.hidden) { observeLayout(); place(); quota(); }
+        };
+        document.addEventListener('click', closeOut);
+        document.addEventListener('keydown', closeEsc);
+        document.addEventListener('click', onToggleClick, true);
+        document.addEventListener('transitionrun', onTransition);
+        document.addEventListener('transitionend', onTransition);
+        document.addEventListener('visibilitychange', onVis);
+      }
+      if (typeof window.addEventListener === 'function') {
+        const onResize = () => {
+          if (window.__agyHudGen !== GEN) return window.removeEventListener('resize', onResize);
+          place();
+        };
+        window.addEventListener('resize', onResize);
+      }
     }
     document.body.appendChild(root);
+    observeLayout();
+    syncSkillsDot();
+    place();
     return root;
   }
 
@@ -162,9 +387,20 @@
     return h;
   }
 
-  function render() {
-    const r = mount(); if (!r) return; const d = data, pill = r.querySelector('.pill b'), box = r.querySelector('.box');
-    if (!d || !d.models || !d.models.length) { pill.textContent = t('無資料', 'No data'); box.innerHTML = `<span class="muted">${t('最近 7 天沒有用量紀錄。', 'No usage records for the last 7 days.')}</span>`; return; }
+  function render(resetScroll = false) {
+    const r = mount(); if (!r) return; const d = data, pill = r.querySelector('.pill'), box = r.querySelector('.box');
+    const prevScroll = !resetScroll && typeof box.scrollTop === 'number' ? box.scrollTop : 0;
+    const setBoxHtml = (html) => {
+      box.innerHTML = html;
+      if (typeof box.scrollTop === 'number') box.scrollTop = prevScroll;
+    };
+    if (!d || !d.models || !d.models.length) {
+      pill.innerHTML = `${t('快取', 'Cache')} <b>${t('無資料', 'No data')}</b>`;
+      syncSkillsDot();
+      setBoxHtml(renderSkillsBanner() + `<span class="muted">${t('最近 7 天沒有用量紀錄。', 'No usage records for the last 7 days.')}</span>` + renderSkillsFoot());
+      place();
+      return;
+    }
     const sel = selectedId();
     if (sel !== shown) { shown = sel; inspectId = sel; }
     const detected = d.recent.find((c) => c.id === sel);
@@ -175,10 +411,15 @@
     const all = cur ? [cur, ...ks] : [];
     const sum = (k) => all.reduce((n, c) => n + c[k], 0);
     const pillHit = cur ? rate(sum('uncached'), sum('cache')) : d.hit;
-    pill.textContent = pillHit + '%'; pill.style.color = color(pillHit);
-    r.querySelector('.pill').title = cur
-      ? `${detected ? t('目前對話', 'Current conversation') : t('最新對話', 'Latest conversation')}${ks.length ? ` + ${ks.length} ${t('個子代理', 'subagents')}` : ''} ${t('快取命中率', 'cache hit rate')} ${pillHit}% · ${t('上下文已用', 'context used')} ${cur.breakdown?.used_pct ?? 0}%`
+    const curCtxPct = cur?.breakdown?.used_pct ?? 0;
+    const hasCtx = cur?.breakdown != null && cur.breakdown.used_pct != null;
+    pill.innerHTML = `${hasCtx ? `<span class="ctx-dot" style="background:${ctxColor(curCtxPct)}" title="${t('上下文已用', 'Context used')} ${curCtxPct}%"></span>` : ''}` +
+      `${t('快取', 'Cache')} <b style="color:${color(pillHit)}">${pctInt(pillHit)}%</b>` +
+      (hasCtx ? ` <span class="pill-sep">·</span> ${t('上下文', 'Context')} <b style="color:${ctxTextColor(curCtxPct)}">${pctInt(curCtxPct)}%</b>` : '');
+    pill.title = cur
+      ? `${detected ? t('目前對話', 'Current conversation') : t('最新對話', 'Latest conversation')}${ks.length ? ` + ${ks.length} ${t('個子代理', 'subagents')}` : ''} ${t('快取命中率', 'cache hit rate')} ${pillHit}%${hasCtx ? ` · ${t('上下文已用', 'context used')} ${curCtxPct}%` : ''}`
       : t('最近 7 天全部對話的快取命中率', 'Cache hit rate for all conversations in the last 7 days');
+    syncSkillsDot();
 
     const order = d.recent.filter((c) => !c.parent || !d.recent.some((p) => p.id === c.parent)).flatMap((c) => [c, ...kids(c.id)]);
 
@@ -188,6 +429,7 @@
       `</div>`;
 
     if (activeTab === 'context') {
+      h += renderSkillsBanner();
       h += `<select class="picker" data-ctx-picker>` + order.map((c) => {
         const prefix = c.parent ? '　└ ' : (c.id === cur?.id ? '▶ ' : '');
         const pctStr = c.breakdown ? ` (${c.breakdown.used_pct}%・${wan(c.breakdown.used)})` : '';
@@ -195,12 +437,14 @@
       }).join('') + `</select>`;
       h += renderContextBreakdown(targetCtx);
       const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
-      (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>`;
-      box.innerHTML = h;
+      h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+        (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
+      setBoxHtml(h);
+      place();
       return;
     }
 
+    h += renderSkillsBanner();
     h += `<h4 style="margin-top:0">${detected ? t('目前對話', 'Current conversation') : t('最新對話（自動跟隨最後活躍對話）', 'Latest conversation (auto-follow)')}</h4>`;
     const head = (c) => `<div class="row" style="grid-template-columns:1fr 52px"><b>${name(c)}</b><em style="color:${color(c.hit)}">${c.hit}%</em></div>${detail(c, true)}`;
     h += cur ? `<div class="cur">` +
@@ -233,8 +477,9 @@
     }).join('');
     const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
     h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
-      (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>`;
-    box.innerHTML = h;
+      (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
+    setBoxHtml(h);
+    place();
   }
 
   // 模型額度：呼叫 App 自己的本機 RPC（設定 → 模型與用量 用的同一個），CSRF token 取自 App 自己存的 __APP_CONFIG__，只在記憶體使用。
@@ -247,32 +492,54 @@
   const when = (timestamp) => { const d = new Date(timestamp); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${t('重置', 'reset')}`; };
   let quotaRetry = null;
   async function quota() {
+    if (window.__agyHudGen !== GEN) return;
     const r = mount(); if (!r) return; const q = r.querySelector('.quota');
     try {
       const res = await fetch('/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary', { method: 'POST', body: '{}',
         headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'x-codeium-csrf-token': window.__APP_CONFIG__?.csrfToken || '' } });
+      if (window.__agyHudGen !== GEN) return;
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const groups = (await res.json()).response?.groups || [];
+      if (window.__agyHudGen !== GEN) return;
       q.innerHTML = groups.map((g) => {
         const displayName = String(g.displayName || 'Models');
         const name = GROUP[displayName] || displayName.replace(/^Gemini 4 /, '');
-        return `<span>${esc(name)}</span>` + (g.buckets || []).filter((b) => b.remainingFraction != null && Number.isFinite(Number(b.remainingFraction))).map((b) => {
+        const fullName = displayName;
+        return `<span title="${esc(fullName)}">${esc(name)}</span>` + (g.buckets || []).filter((b) => b.remainingFraction != null && Number.isFinite(Number(b.remainingFraction))).map((b) => {
           const p = Math.max(0, Math.min(100, Math.round(Number(b.remainingFraction) * 100)));
-          return ring(p, `${name} ${b.window === '5h' ? t('五小時', '5-hour') : t('每週', 'weekly')} ${t('限額剩餘', 'quota remaining')} ${p}% · ${when(b.resetTime)}`);
+          return ring(p, `${fullName} ${b.window === '5h' ? t('五小時', '5-hour') : t('每週', 'weekly')} ${t('限額剩餘', 'quota remaining')} ${p}% · ${when(b.resetTime)}`);
         }).join('');
       }).join('<span class="sep">｜</span>');
       q.title = '';
       if (quotaRetry != null) { clearTimeout(quotaRetry); quotaRetry = null; }
+      place();
     } catch (e) {
+      if (window.__agyHudGen !== GEN) return;
       q.textContent = t('額度讀取中…', 'Loading quota…'); q.title = String(e && e.message || e);
+      place();
       if (window.__agyHudGen === GEN && quotaRetry == null) {
-        quotaRetry = setTimeout(() => { quotaRetry = null; quota(); }, 3000);
+        quotaRetry = setTimeout(() => { quotaRetry = null; if (window.__agyHudGen === GEN) quota(); }, 3000);
       }
     }
   }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', quota, { once: true }); else quota();
   const qtimer = setInterval(() => { if (window.__agyHudGen !== GEN) return clearInterval(qtimer); if (!document.hidden) quota(); }, 20000);
 
+  window.__agentToolSkills = (s) => {
+    skillsState = s && typeof s === 'object' ? s : null;
+    syncSkillsDot();
+    if (data) render();
+    else place();
+  };
   window.__agyCacheHud = (d) => { data = d; render(); quota(); };
-  const timer = setInterval(() => { if (window.__agyHudGen !== GEN) return clearInterval(timer); if (data && selectedId() !== shown) render(); }, 1000);
+  const timer = setInterval(() => {
+    if (window.__agyHudGen !== GEN) {
+      if (layoutObserver) { layoutObserver.disconnect(); layoutObserver = null; observedTargets = []; }
+      return clearInterval(timer);
+    }
+    if (document.hidden) return;
+    observeLayout();
+    place();
+    if (data && selectedId() !== shown) render();
+  }, 1000);
 })();
