@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
-const { createHudLoader, createSkillsBridge, acquireInstanceLock, acquireLauncherLock } = require('../shared/hud-launcher');
+const { createHudLoader, createSkillsBridge, acquireInstanceLock, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock } = require('../shared/hud-launcher');
 
 class FakeWebSocket {
   constructor(url) {
@@ -327,4 +328,80 @@ test('createSkillsBridge re-pushes unchanged state every repushEveryTicks', asyn
   });
   for (let tick = 1; tick <= 30; tick++) await bridge.step([{ id: 'p' }], { hasTarget: () => true, tick });
   assert.equal(pushes, 3, 'first push, tick 15, tick 30');
+});
+
+const refused = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+const timedOut = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+
+test('createAppMonitor yields only when the app is really gone', () => {
+  let clock = 0;
+  const make = () => {
+    const app = createAppMonitor({ now: () => clock, handoffGraceMs: 10000 });
+    const child = new EventEmitter();
+    app.watch(child);
+    return { app, child };
+  };
+
+  // Still starting: never yields, however long it takes.
+  let { app, child } = make();
+  for (let i = 0; i < 90; i++) assert.equal(app.onMiss(refused), false);
+  assert.equal(app.shouldYield(), false);
+  assert.equal(app.onMiss(refused), true, 'gives up after the first-start limit');
+
+  // Closed after being seen; a hung app (timeout) is not closed.
+  ({ app } = make());
+  app.onUp();
+  assert.equal(app.shouldYield(), false);
+  app.onMiss(timedOut);
+  assert.equal(app.shouldYield(), false);
+  app.onMiss(refused);
+  assert.equal(app.shouldYield(), true);
+  app.onUp();
+  assert.equal(app.shouldYield(), false);
+  for (let i = 0; i < 10; i++) assert.equal(app.onMiss(refused), false);
+  assert.equal(app.onMiss(refused), true);
+
+  // Crash, kill and spawn failure yield at once.
+  for (const ev of [['exit', 1, null], ['exit', null, 'SIGSEGV'], ['error', new Error('ENOENT')]]) {
+    ({ app, child } = make());
+    child.emit(...ev);
+    app.onMiss(refused);
+    assert.equal(app.shouldYield(), true, String(ev));
+  }
+
+  // Exit 0 = handed off to an instance without a debug port: yields after the grace period.
+  ({ app, child } = make());
+  child.emit('exit', 0, null);
+  app.onMiss(refused);
+  clock += 9999;
+  assert.equal(app.shouldYield(), false);
+  clock += 1;
+  assert.equal(app.shouldYield(), true);
+});
+
+test('isAppUp treats a hung port as up, a refused one as down, and rethrows an untrusted owner', async () => {
+  const fail = (e) => async () => { throw e; };
+  assert.equal(await isAppUp(async () => []), true);
+  assert.equal(await isAppUp(fail(timedOut)), true);
+  assert.equal(await isAppUp(fail(Object.assign(new Error(), { code: 'CDP_CHECK_TIMEOUT' }))), true);
+  assert.equal(await isAppUp(fail(refused)), false);
+  await assert.rejects(isAppUp(fail(Object.assign(new Error(), { code: 'UNTRUSTED_CDP' }))), { code: 'UNTRUSTED_CDP' });
+});
+
+test('releaseLock lets another launcher acquire the lock', async (t) => {
+  const lockPath = tempLock(t);
+  const first = await acquireInstanceLock({ lockPath });
+  await releaseLock(first);
+  const second = await acquireInstanceLock({ lockPath });
+  assert.equal(second.acquired, true);
+  assert.ok(second.server);
+  await releaseLock(second);
+  await releaseLock({ server: null });
+});
+
+test('every launcher wires the shared monitor into its lock, child process and main loop', () => {
+  for (const f of ['antigravity-zh-tw/launch-zh-tw.js', 'codex-cache-watch/launch-codex-hud.js', 'hermes-cache-watch/launch-hermes-hud.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    for (const need of ['if (app.shouldYield())', 'app.watch(child);', 'app.onUp();', 'if (app.onMiss(e))']) assert.ok(src.includes(need), `${f}: ${need}`);
+  }
 });

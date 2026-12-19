@@ -1,6 +1,10 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createSkillsUpdater } = require('../shared/skills-update');
 
 const SHA_A = '1c4e022d3c5a6afe808d0d3113bfee11010617b5';
@@ -84,7 +88,7 @@ test('createSkillsUpdater reports error honestly on network failure and runs ins
         if (failRemote) return cb(new Error('offline'), '', 'fatal: unable to access');
         return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
       }
-      if (cmd === 'bash') { fsMock.setInstalled(args[2]); return cb(null, 'ok', ''); }
+      if (cmd === 'bash') { fsMock.setInstalled(args[4]); return cb(null, 'ok', ''); }
       return cb(new Error('unexpected command'));
     },
   });
@@ -100,7 +104,7 @@ test('createSkillsUpdater reports error honestly on network failure and runs ins
   snap = await updater.handleAction('update');
   assert.equal(snap.status, 'updated');
   assert.match(snap.message, /pin unchanged/);
-  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['/fake/install-claude.sh', '--ref', SHA_B]]);
+  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', '/fake/install-claude.sh', SHA_B, '/fake/hud-update.log']]);
 });
 
 test('createSkillsUpdater fails cleanly when installer script is missing', async () => {
@@ -177,7 +181,7 @@ test('createSkillsUpdater settles to up_to_date after an update that leaves .pin
     execFile: (cmd, args, opts, cb) => {
       if (cmd === 'git') return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
       installs++;
-      fsMock.setInstalled(args[2]);
+      fsMock.setInstalled(args[4]);
       return cb(null, 'ok', '');
     },
   });
@@ -202,3 +206,29 @@ test('createSkillsUpdater reports an error when the installer exits 0 without re
   assert.equal(snap.status, 'error');
   assert.match(snap.message, /did not change/);
 });
+
+test('installer survives the launcher exiting mid-update and failures surface its last line',
+  { skip: process.platform === 'win32' && 'needs a POSIX bash' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-tool-installer-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const pinFile = path.join(dir, '.pinned-commit');
+    const installer = path.join(dir, 'install-claude.sh');
+    const installed = path.join(dir, 'installed-commit');
+    const remote = `(f, a, o, cb) => f === 'git' ? cb(null, '${SHA_B}\\trefs/heads/main\\n', '') : require('child_process').execFile(f, a, o, cb)`;
+    fs.writeFileSync(pinFile, SHA_A);
+    fs.writeFileSync(installer, `echo start; touch "${dir}/started"; sleep 0.5; echo one; echo two; printf '%s\\n' "$2" > "${installed}"\n`);
+    const code = `const u = require(${JSON.stringify(path.join(__dirname, '..', 'shared', 'skills-update.js'))})
+      .createSkillsUpdater({ pinFile: ${JSON.stringify(pinFile)}, installer: ${JSON.stringify(installer)}, execFile: ${remote} });
+      u.runUpdate();
+      setInterval(() => { if (require('fs').existsSync(${JSON.stringify(path.join(dir, 'started'))})) process.exit(0); }, 10);`;
+    await new Promise((r) => spawn(process.execPath, ['-e', code], { stdio: 'inherit' }).once('exit', r));
+    assert.equal(fs.existsSync(installed), false, 'launcher must exit before the installer finishes');
+    for (let i = 0; i < 100 && !fs.existsSync(installed); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(fs.readFileSync(installed, 'utf8').trim(), SHA_B);
+
+    fs.writeFileSync(installed, SHA_A);
+    fs.writeFileSync(installer, 'echo first; echo "npm test failed" >&2; exit 1\n');
+    const updater = createSkillsUpdater({ pinFile, installer, execFile: eval(remote) });
+    const snap = await updater.runUpdate();
+    assert.deepEqual([snap.status, snap.message], ['error', 'npm test failed']);
+  });

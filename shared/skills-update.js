@@ -34,6 +34,7 @@ function createSkillsUpdater(opts = {}) {
   const pinFile = opts.pinFile || DEFAULT_PIN_FILE;
   const installer = opts.installer || DEFAULT_INSTALLER;
   const installedFile = opts.installedFile || path.join(path.dirname(installer), 'installed-commit');
+  const updateLog = path.join(path.dirname(installer), 'hud-update.log');
   const repoUrl = opts.repoUrl || DEFAULT_REPO_URL;
   const checkIntervalMs = Number.isFinite(opts.checkIntervalMs) ? opts.checkIntervalMs : DEFAULT_CHECK_INTERVAL_MS;
   const execFileImpl = opts.execFile || execFile;
@@ -167,7 +168,15 @@ function createSkillsUpdater(opts = {}) {
     busy = true;
     emit({ status: 'updating', message: '' });
     try {
-      await runExec('bash', [installer, '--ref', sha], 180000);
+      // 輸出寫到檔案而不是接在本程式的管道上：安裝途中啟動器結束時，腳本才不會因管道斷掉而中止。
+      try {
+        await runExec('bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', installer, sha, updateLog], 180000);
+      } catch (e) {
+        if (e.message === 'Timed out') throw e;
+        let last = '';
+        try { last = String(fsImpl.readFileSync(updateLog, 'utf8')).trim().split(/\r?\n/).slice(-1)[0].slice(0, 120); } catch {}
+        throw last ? new Error(last) : e;
+      }
       current = readCurrentSha(installedFile, pinFile, fsImpl) || current;
       if (current !== sha) throw new Error('Installer finished but the installed commit did not change');
       const pinSynced = readPinnedSha(pinFile, fsImpl) === sha;

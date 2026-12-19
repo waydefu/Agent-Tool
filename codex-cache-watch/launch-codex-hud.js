@@ -9,7 +9,7 @@ const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macAppRunning, macQuitApp, macDialog, macConfirm } = require('../shared/mac-app');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireLauncherLock, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -161,9 +161,7 @@ function isMainPage(t) {
 
 (async () => {
   let up = false;
-  let misses = 0;
-  let seen = false;
-  let crashed = false;
+  const app = createAppMonitor();
   let initialList = [];
   // 擁有者檢查逾時不代表沒有除錯埠：重試幾次，仍逾時就視為已啟動，交給主迴圈繼續重試，不提示重啟。
   for (let attempt = 0; attempt < 3 && !up; attempt++) {
@@ -185,15 +183,14 @@ function isMainPage(t) {
     }
   }
   // 單例鎖：已有另一隻 launcher 在背景監聽時直接退出，避免重複輪詢與互相覆寫舊版 hud.js。
-  const isUp = async () => {
-    try { await targets(); return true; } catch (e) {
-      if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
-      return e.code === 'CDP_CHECK_TIMEOUT';
-    }
+  const lockOpts = {
+    name: 'codex',
+    port: PORT,
+    log,
+    isUp: () => isAppUp(targets).catch(() => { log('refused untrusted CDP listener'); process.exit(1); }),
+    onYieldRequest: () => { if (app.shouldYield()) { log('app is closed; yielding to a new launcher'); process.exit(0); } },
   };
-  // App 已關閉（曾連上、現在連不上）或啟動即當掉時才讓位；仍在等 App 首次啟動時不讓。
-  const onYieldRequest = () => { if (misses > 0 && (seen || crashed)) { log('app is closed; yielding to a new launcher'); process.exit(0); } };
-  const lock = await acquireLauncherLock({ name: 'codex', port: PORT, log, isUp, onYieldRequest });
+  const lock = await acquireLauncherLock(lockOpts);
   if (!lock.acquired) {
     log('another launcher instance is already running; exiting');
     process.exit(0);
@@ -202,9 +199,15 @@ function isMainPage(t) {
   if (!up) {
     if (isChatGptRunning()) {
       log('ChatGPT is already running without debug port 9340');
+      // 提示框會卡住整個程式；先放開鎖，使用者自行關掉 App 再重開時才不會被擋住。
+      await releaseLock(lock);
       const shouldRestart = bringExistingToFrontAndWarn();
       if (!shouldRestart) {
         log('user chose to activate existing window');
+        process.exit(0);
+      }
+      if (!(await acquireLauncherLock(lockOpts)).acquired) {
+        log('another launcher instance took over; exiting');
         process.exit(0);
       }
       const safeClose = path.join(__dirname, 'SafeClose-Codex.ps1');
@@ -238,7 +241,7 @@ function isMainPage(t) {
     try {
       const child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore', windowsHide: false });
       child.on('error', (err) => log(`spawn error: ${err.message}`));
-      child.on('exit', (code, signal) => { if (code || signal) crashed = true; });
+      app.watch(child);
       child.unref();
     } catch (err) {
       log(`spawn throw: ${err.message}`);
@@ -254,8 +257,7 @@ function isMainPage(t) {
     try {
       const list = await targets();
       if (!list.length) ensureOwner.invalidate();
-      seen = true;
-      misses = 0;
+      app.onUp();
       const hudChanged = hudLoader.load();
       const hud = hudLoader.get();
       let newlyInjected = false;
@@ -301,8 +303,7 @@ function isMainPage(t) {
       if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
       if (e.code === 'CDP_CHECK_TIMEOUT') { log('CDP owner check timed out; retrying'); await sleep(2000); continue; }
       ensureOwner.invalidate();
-      misses += 1;
-      if ((seen && misses > 10) || (!seen && misses > 90)) {
+      if (app.onMiss(e)) {
         log('exit');
         process.exit(0);
       }

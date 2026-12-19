@@ -81,7 +81,7 @@ function tryListenLock(sockPath, isWin = process.platform === 'win32', onYieldRe
         ownId = lockIdentity(sockPath);
         const cleanup = () => {
           try {
-            if (ownId !== null && lockIdentity(sockPath) !== ownId) return;
+            if (ownId === null || lockIdentity(sockPath) !== ownId) return;
             fs.unlinkSync(sockPath);
           } catch {}
         };
@@ -97,6 +97,7 @@ function tryListenLock(sockPath, isWin = process.platform === 'win32', onYieldRe
 
 async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin = process.platform === 'win32', probeTimeoutMs = 1500, onYieldRequest = null } = {}) {
   const sockPath = lockPath || defaultLockPath(name, port);
+  const staleId = isWin ? null : lockIdentity(sockPath);
   const first = await tryListenLock(sockPath, isWin, onYieldRequest);
   if (first.ok) return { acquired: true, server: first.srv, lockPath: sockPath };
   if (first.err?.code !== 'EADDRINUSE') {
@@ -104,8 +105,11 @@ async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin
     return { acquired: true, server: null, lockPath: sockPath };
   }
   if (isWin) return { acquired: false, server: null, lockPath: sockPath };
-  const staleId = lockIdentity(sockPath);
-  if (await probeLock(sockPath, probeTimeoutMs)) return { acquired: false, server: null, lockPath: sockPath };
+  // 別人可能剛 bind、還沒 listen（此時也會拒絕連線），所以隔一下再探一次。
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 50));
+    if (await probeLock(sockPath, probeTimeoutMs)) return { acquired: false, server: null, lockPath: sockPath };
+  }
   // 探測期間可能已有別人接手並建立新 socket；只刪剛才確認失效的那一個。
   try { if (lockIdentity(sockPath) === staleId) fs.unlinkSync(sockPath); } catch {}
   const retry = await tryListenLock(sockPath, isWin, onYieldRequest);
@@ -113,6 +117,50 @@ async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin
   if (retry.err?.code === 'EADDRINUSE') return { acquired: false, server: null, lockPath: sockPath };
   log(`single-instance lock retry skipped: ${retry.err?.code || retry.err?.message || 'unknown'}`);
   return { acquired: true, server: null, lockPath: sockPath };
+}
+
+const isTimeoutError = (e) => !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+
+// App 是否還在。逾時代表埠仍有人聽、只是暫時沒回應，不能當成已關閉。
+// 不可信的埠擁有者（UNTRUSTED_CDP）照樣往外拋，由啟動器拒絕。
+async function isAppUp(targets) {
+  try { await targets(); return true; } catch (e) {
+    if (e.code === 'UNTRUSTED_CDP') throw e;
+    return e.code === 'CDP_CHECK_TIMEOUT' || isTimeoutError(e);
+  }
+}
+
+// 追蹤 App 的生死，決定何時結束啟動器、何時把鎖讓給新的啟動器。
+function createAppMonitor({ now = Date.now, handoffGraceMs = 10000 } = {}) {
+  let seen = false;
+  let misses = 0;
+  let down = false;
+  let failed = false;
+  let exitedAt = null;
+  return {
+    watch(child) {
+      child.on('error', () => { failed = true; });
+      child.on('exit', (code, signal) => {
+        if (code || signal) failed = true;
+        else exitedAt = now();
+      });
+    },
+    onUp() { seen = true; misses = 0; down = false; },
+    // 回傳 true 表示該結束了：啟動過後連續約 20 秒連不上，或首次啟動等了約 3 分鐘。
+    onMiss(err) {
+      misses += 1;
+      down = !isTimeoutError(err);
+      return (seen && misses > 10) || (!seen && misses > 90);
+    },
+    // 正常結束（代碼 0）可能是交給既有視窗，也可能是包裝腳本先退、App 還在啟動，所以留一段寬限。
+    shouldYield() {
+      return down && (seen || failed || (exitedAt !== null && now() - exitedAt >= handoffGraceMs));
+    },
+  };
+}
+
+function releaseLock(lock) {
+  return new Promise((resolve) => { if (lock.server) lock.server.close(() => resolve()); else resolve(); });
 }
 
 function requestYield(sockPath) {
@@ -201,5 +249,8 @@ module.exports = {
   probeLock,
   acquireInstanceLock,
   acquireLauncherLock,
+  createAppMonitor,
+  isAppUp,
+  releaseLock,
   createSkillsBridge,
 };
