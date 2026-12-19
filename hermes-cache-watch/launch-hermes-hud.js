@@ -6,9 +6,11 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
-const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { queryQuota, createQuotaPoller } = require('./live-quota');
+const { createSkillsUpdater } = require('../shared/skills-update');
+const { createHudLoader, acquireInstanceLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const PORT = 9346;
 const OWNER_TTL_MS = 300000;
@@ -21,7 +23,8 @@ const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}]
 
 const HUD = path.join(__dirname, 'hud.js');
 const PY = path.join(__dirname, 'hermes_cache.py');
-const hud = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + (fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '');
+const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`);
+hudLoader.load();
 
 function resolveExe() {
   if (IS_MAC) return resolveMacExe('hermes');
@@ -63,6 +66,7 @@ function warnAlreadyRunning() {
 }
 
 const evaluate = evaluateTarget;
+const evalValue = (target, expression) => evaluateTarget(target, expression, { returnByValue: true });
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -81,8 +85,7 @@ async function targets() {
   return list;
 }
 
-const done = new Set();
-const inject = (target) => injectTarget(target, hud, () => done.delete(target.id));
+const injector = createTargetInjector({ log });
 
 function isMainPage(t) {
   if (t.type !== 'page' || !t.webSocketDebuggerUrl) return false;
@@ -109,6 +112,20 @@ function isMainPage(t) {
       if (attempt === 2) up = true; else await sleep(2000);
     }
   }
+  if (up) {
+    const main = initialList.find((t) => isMainPage(t) && t.id);
+    if (main) {
+      try {
+        ensureOwner();
+        await fetch(`http://127.0.0.1:${PORT}/json/activate/${encodeURIComponent(main.id)}`, { signal: AbortSignal.timeout(2500) });
+      } catch {}
+    }
+  }
+  const lock = await acquireInstanceLock({ name: 'hermes', port: PORT, log });
+  if (!lock.acquired) {
+    log('another launcher instance is already running; exiting');
+    process.exit(0);
+  }
   if (!up) {
     if (isHermesRunning()) {
       log(`Hermes is already running without debug port ${PORT}`);
@@ -132,20 +149,15 @@ function isMainPage(t) {
       log(`spawn throw: ${err.message}`);
       process.exit(1);
     }
-  } else {
-    const main = initialList.find((t) => isMainPage(t) && t.id);
-    if (main) {
-      try {
-        ensureOwner();
-        await fetch(`http://127.0.0.1:${PORT}/json/activate/${encodeURIComponent(main.id)}`, { signal: AbortSignal.timeout(2500) });
-      } catch {}
-    }
   }
 
   let misses = 0;
   let seen = false;
   let tick = 0;
   let lastCache = null, lastQuota = null;
+  let skillsBridge = null;
+  const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
+  skillsBridge = createSkillsBridge({ updater: skillsUpdater, evaluate, evalValue, ensureOwner, log });
   // App 內附的 codex CLI：Linux .deb 與 macOS ChatGPT.app／Codex.app；找不到就用 PATH。
   const bundledCodex = ['/usr/lib/chatgpt/resources/codex', '/Applications/ChatGPT.app/Contents/Resources/codex', '/Applications/Codex.app/Contents/Resources/codex'].find((p) => !IS_WIN && fs.existsSync(p));
   const codex = bundledCodex || (IS_WIN ? 'codex.exe' : 'codex');
@@ -156,33 +168,51 @@ function isMainPage(t) {
       if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
+      const hudChanged = hudLoader.load();
+      const hud = hudLoader.get();
       let newlyInjected = false;
       for (const t of list) {
-        if (!isMainPage(t) || done.has(t.id)) continue;
+        if (!isMainPage(t) || injector.has(t.id)) continue;
         ensureOwner();
-        if (await inject(t)) {
-          done.add(t.id);
+        if (await injector.inject(t, hud)) {
           newlyInjected = true;
+          skillsBridge.markDirty();
           log('injected approved Hermes target');
         }
       }
+      if (hud && hudChanged) {
+        ensureOwner();
+        for (const t of list) {
+          if (injector.has(t.id) && isMainPage(t) && injector.reload(t, hud)) {
+            skillsBridge.markDirty();
+            log('reloaded updated hud.js into Hermes target');
+          }
+        }
+      }
+      await skillsBridge.step(list, {
+        hasTarget: (t) => injector.has(t.id) && isMainPage(t),
+        tick,
+        enabled: !!hud,
+      });
       const quota = await quotaPoller.refresh();
       const quotaChanged = quota !== lastQuota;
       if (quotaChanged && quota.quotaStatus !== 'fresh') log('Codex quota unavailable; check Codex installation and sign-in; retry scheduled');
       lastQuota = quota;
       let cacheUpdated = false;
-      if (hud && (newlyInjected || tick++ % 15 === 0)) {
+      const shouldRefreshCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
+      tick++;
+      if (shouldRefreshCache) {
         const json = await cacheData();
         if (json) {
           try { lastCache = JSON.parse(json); cacheUpdated = true; } catch { log('invalid Hermes cache data'); }
         } else log('Hermes cache data unavailable');
       }
-      if (quotaChanged || newlyInjected || cacheUpdated) {
+      if (quotaChanged || newlyInjected || hudChanged || cacheUpdated) {
         ensureOwner();
         // 快取資料不可用時仍推送額度；HUD 對空的 models / recent 會顯示「無資料」。
         const json = JSON.stringify({ ...(lastCache || { models: [], recent: [] }), ...quota });
         for (const t of list) {
-          if (done.has(t.id) && isMainPage(t)) {
+          if (injector.has(t.id) && isMainPage(t)) {
             await evaluate(t, `window.__hermesCacheHud && window.__hermesCacheHud(${json})`);
           }
         }

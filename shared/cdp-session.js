@@ -3,26 +3,36 @@
 const EVAL_TIMEOUT_MS = 10000;
 const INJECT_SETTLE_MS = 800;
 
-function evaluateTarget(target, expression, { timeoutMs = EVAL_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {}) {
+function evaluateTarget(target, expression, { returnByValue = false, timeoutMs = EVAL_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {}) {
+  const failVal = returnByValue ? null : false;
   return new Promise((resolve) => {
     let settled = false;
     let ws;
     let timer = null;
-    const finish = (ok) => {
+    const finish = (val) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       try { ws && ws.close(); } catch {}
-      resolve(ok);
+      resolve(val);
     };
-    try { ws = new WebSocketImpl(target.webSocketDebuggerUrl); } catch { return resolve(false); }
-    timer = setTimeout(() => finish(false), timeoutMs);
+    try { ws = new WebSocketImpl(target.webSocketDebuggerUrl); } catch { return resolve(failVal); }
+    timer = setTimeout(() => finish(failVal), timeoutMs);
     ws.onopen = () => {
-      try { ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } })); } catch { finish(false); }
+      try {
+        const params = returnByValue ? { expression, returnByValue: true } : { expression };
+        ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }));
+      } catch { finish(failVal); }
     };
-    ws.onmessage = () => finish(true);
-    ws.onerror = () => finish(false);
-    ws.onclose = () => finish(false);
+    ws.onmessage = (e) => {
+      if (!returnByValue) return finish(true);
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.id === 1) finish(msg.result?.result?.value ?? null);
+      } catch { finish(null); }
+    };
+    ws.onerror = () => finish(failVal);
+    ws.onclose = () => finish(failVal);
   });
 }
 
@@ -58,4 +68,87 @@ function injectTarget(target, source, onClosed, { settleMs = INJECT_SETTLE_MS, t
   });
 }
 
-module.exports = { evaluateTarget, injectTarget, EVAL_TIMEOUT_MS, INJECT_SETTLE_MS };
+// 追蹤每個 target 的長連線與 addScriptToEvaluateOnNewDocument identifier，讓 hud.js 熱更新時連 reload 都會吃到新版。
+function createTargetInjector({ log = () => {}, settleMs = INJECT_SETTLE_MS, timeoutMs = EVAL_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {}) {
+  const handles = new Map();
+
+  function has(id) { return handles.has(id); }
+  function sendOn(handle, method, params) {
+    const id = ++handle.nextId;
+    handle.ws.send(JSON.stringify({ id, method, params }));
+    return id;
+  }
+
+  function inject(target, source) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let closed = false;
+      let ws;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!ok) { try { ws && ws.close(); } catch {} }
+        resolve(ok);
+      };
+      try { ws = new WebSocketImpl(target.webSocketDebuggerUrl); } catch { return resolve(false); }
+      const handle = { ws, scriptIdentifier: null, nextId: 0, addMsgId: null };
+      timer = setTimeout(() => finish(false), timeoutMs);
+      ws.onopen = () => {
+        if (closed) return finish(false);
+        try {
+          handle.addMsgId = sendOn(handle, 'Page.addScriptToEvaluateOnNewDocument', { source });
+          sendOn(handle, 'Runtime.evaluate', { expression: source });
+        } catch { return finish(false); }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (closed) return finish(false);
+          handles.set(target.id, handle);
+          finish(true);
+        }, settleMs);
+      };
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (handle.addMsgId && msg.id === handle.addMsgId && msg.result?.identifier) {
+            handle.scriptIdentifier = msg.result.identifier;
+          }
+        } catch {}
+      };
+      ws.onclose = () => {
+        closed = true;
+        if (handles.get(target.id) === handle) handles.delete(target.id);
+        finish(false);
+      };
+      ws.onerror = () => {
+        closed = true;
+        if (handles.get(target.id) === handle) handles.delete(target.id);
+        finish(false);
+      };
+    });
+  }
+
+  function reload(target, source) {
+    const handle = handles.get(target.id);
+    if (!handle || !handle.ws) return false;
+    try {
+      if (handle.scriptIdentifier) {
+        sendOn(handle, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: handle.scriptIdentifier });
+        handle.scriptIdentifier = null;
+      }
+      handle.addMsgId = sendOn(handle, 'Page.addScriptToEvaluateOnNewDocument', { source });
+      sendOn(handle, 'Runtime.evaluate', { expression: source });
+      return true;
+    } catch (e) {
+      log(`hud reload failed: ${e?.message || 'unknown'}`);
+      handles.delete(target.id);
+      try { handle.ws.close(); } catch {}
+      return false;
+    }
+  }
+
+  return { has, inject, reload };
+}
+
+module.exports = { evaluateTarget, injectTarget, createTargetInjector, EVAL_TIMEOUT_MS, INJECT_SETTLE_MS };

@@ -6,8 +6,10 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs } = require('../shared/app-launch');
-const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macAppRunning, macQuitApp, macDialog, macConfirm } = require('../shared/mac-app');
+const { createSkillsUpdater } = require('../shared/skills-update');
+const { createHudLoader, acquireInstanceLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -22,7 +24,8 @@ const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}]
 
 const HUD = path.join(__dirname, 'hud.js');
 const PY = path.join(__dirname, 'codex_cache.py');
-const hud = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + (fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '');
+const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`);
+hudLoader.load();
 
 // 依資料夾名稱中的版本號（如 OpenAI.Codex_26.1.10_x64__xxx）做數值比較，而非字串排序。
 function compareVersionDirs(a, b) {
@@ -120,6 +123,7 @@ if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
 }
 
 const evaluate = evaluateTarget;
+const evalValue = (target, expression) => evaluateTarget(target, expression, { returnByValue: true });
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -138,8 +142,7 @@ async function targets() {
   return list;
 }
 
-const done = new Set();
-const inject = (target) => injectTarget(target, hud, () => done.delete(target.id));
+const injector = createTargetInjector({ log });
 
 function isMainPage(t) {
   if (t.type !== 'page' || !t.webSocketDebuggerUrl) return false;
@@ -167,6 +170,22 @@ function isMainPage(t) {
       log('CDP owner check timed out at startup; retrying');
       if (attempt === 2) up = true; else await sleep(2000);
     }
+  }
+  if (up) {
+    // 已經以 9340 除錯埠在執行：透過 CDP /json/activate 喚醒現有主視窗，避免經由 AppsFolder 重開第二個視窗
+    const main = initialList.find((t) => isMainPage(t) && t.id);
+    if (main) {
+      try {
+        ensureOwner();
+        await fetch(`http://127.0.0.1:${PORT}/json/activate/${encodeURIComponent(main.id)}`, { signal: AbortSignal.timeout(2500) });
+      } catch {}
+    }
+  }
+  // 單例鎖：已有另一隻 launcher 在背景監聽時直接退出，避免重複輪詢與互相覆寫舊版 hud.js。
+  const lock = await acquireInstanceLock({ name: 'codex', port: PORT, log });
+  if (!lock.acquired) {
+    log('another launcher instance is already running; exiting');
+    process.exit(0);
   }
   if (!up) {
     if (isChatGptRunning()) {
@@ -212,42 +231,54 @@ function isMainPage(t) {
       log(`spawn throw: ${err.message}`);
       process.exit(1);
     }
-  } else {
-    // 已經以 9340 除錯埠在執行：透過 CDP /json/activate 喚醒現有主視窗，避免經由 AppsFolder 重開第二個視窗
-    const main = initialList.find((t) => isMainPage(t) && t.id);
-    if (main) {
-      try {
-        ensureOwner();
-        await fetch(`http://127.0.0.1:${PORT}/json/activate/${encodeURIComponent(main.id)}`, { signal: AbortSignal.timeout(2500) });
-      } catch {}
-    }
   }
 
   let misses = 0;
   let seen = false;
   let tick = 0;
+  let skillsBridge = null;
+  const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
+  skillsBridge = createSkillsBridge({ updater: skillsUpdater, evaluate, evalValue, ensureOwner, log });
   for (;;) {
     try {
       const list = await targets();
       if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
+      const hudChanged = hudLoader.load();
+      const hud = hudLoader.get();
       let newlyInjected = false;
       for (const t of list) {
-        if (!isMainPage(t) || done.has(t.id)) continue;
+        if (!isMainPage(t) || injector.has(t.id)) continue;
         ensureOwner();
-        if (await inject(t)) {
-          done.add(t.id);
+        if (await injector.inject(t, hud)) {
           newlyInjected = true;
+          skillsBridge.markDirty();
           log('injected approved app target');
         }
       }
-      if (hud && (newlyInjected || tick++ % 15 === 0)) {
+      if (hud && hudChanged) {
+        ensureOwner();
+        for (const t of list) {
+          if (injector.has(t.id) && isMainPage(t) && injector.reload(t, hud)) {
+            skillsBridge.markDirty();
+            log('reloaded updated hud.js into app target');
+          }
+        }
+      }
+      await skillsBridge.step(list, {
+        hasTarget: (t) => injector.has(t.id) && isMainPage(t),
+        tick,
+        enabled: !!hud,
+      });
+      const shouldPushCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
+      tick++;
+      if (shouldPushCache) {
         const json = await cacheData();
         if (json) {
           ensureOwner();
           for (const t of list) {
-            if (done.has(t.id) && isMainPage(t)) {
+            if (injector.has(t.id) && isMainPage(t)) {
               await evaluate(t, `window.__codexCacheHud && window.__codexCacheHud(${json})`);
             }
           }

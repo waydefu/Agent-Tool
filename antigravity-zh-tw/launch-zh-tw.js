@@ -8,9 +8,11 @@ const path = require('path');
 const fs = require('fs');
 const { createOwnerGuard } = require('../shared/cdp-owner');
 const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
-const { evaluateTarget, injectTarget } = require('../shared/cdp-session');
+const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
+const { createSkillsUpdater } = require('../shared/skills-update');
+const { createHudLoader, acquireInstanceLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
 const OWNER_TTL_MS = 300000;
@@ -31,10 +33,11 @@ const payloadZh = LANG === 'en' ? '' : `(() => {\n${buildPreloadFragment(loadLoc
 // 與本資料夾同層的 agy-cache-watch（本機在 ~/.gemini 下，repo 裡也是同層）。
 const CACHE_DIR = path.join(__dirname, '..', 'agy-cache-watch');
 const HUD = path.join(CACHE_DIR, 'hud.js');
-const hud = fs.existsSync(HUD) ? fs.readFileSync(HUD, 'utf8') : '';
-const payload = `window.__agentToolLang = ${JSON.stringify(LANG)};\n` + payloadZh + '\n' + hud;
+const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};\n${payloadZh}`);
+hudLoader.load();
 
 const evaluate = evaluateTarget;
+const evalValue = (target, expression) => evaluateTarget(target, expression, { returnByValue: true });
 
 function cacheData() {
   return new Promise((resolve) => {
@@ -105,11 +108,15 @@ function isAntigravityPage(t) {
   } catch { return false; }
 }
 
-const done = new Set();
-const inject = (target) => injectTarget(target, payload, () => done.delete(target.id));
+const injector = createTargetInjector({ log });
 
 (async () => {
   const { up } = await pickPort();
+  const lock = await acquireInstanceLock({ name: 'antigravity', port: PORT, log });
+  if (!lock.acquired) {
+    log('another launcher instance is already running; exiting');
+    process.exit(0);
+  }
   if (!up) {
     if (!EXE) {
       log('Antigravity.app not found in /Applications or ~/Applications; set AGENT_TOOL_ANTIGRAVITY_EXE');
@@ -131,23 +138,45 @@ const inject = (target) => injectTarget(target, payload, () => done.delete(targe
   let misses = 0;
   let seen = false;
   let tick = 0;
+  let skillsBridge = null;
+  const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });
+  skillsBridge = createSkillsBridge({ updater: skillsUpdater, evaluate, evalValue, ensureOwner, log });
   for (;;) {
     try {
       const list = await targets();
       if (!list.length) ensureOwner.invalidate();
       seen = true;
       misses = 0;
+      const hudChanged = hudLoader.load();
+      const hud = hudLoader.get();
+      let newlyInjected = false;
       for (const t of list) {
-        if (done.has(t.id) || !isAntigravityPage(t)) continue;
+        if (injector.has(t.id) || !isAntigravityPage(t)) continue;
         ensureOwner();
-        if (await inject(t)) { done.add(t.id); log('injected approved app target'); }
+        if (await injector.inject(t, hud)) { newlyInjected = true; skillsBridge.markDirty(); log('injected approved app target'); }
       }
+      if (hud && hudChanged) {
+        ensureOwner();
+        for (const t of list) {
+          if (injector.has(t.id) && isAntigravityPage(t) && injector.reload(t, hud)) {
+            skillsBridge.markDirty();
+            log('reloaded updated hud.js into app target');
+          }
+        }
+      }
+      await skillsBridge.step(list, {
+        hasTarget: (t) => injector.has(t.id) && isAntigravityPage(t),
+        tick,
+        enabled: !!hud,
+      });
       // 每 30 秒（第一次立即）更新快取命中面板。
-      if (hud && tick++ % 15 === 0) {
+      const shouldPushCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
+      tick++;
+      if (shouldPushCache) {
         const json = await cacheData();
         if (json) {
           ensureOwner();
-          for (const t of list) if (done.has(t.id) && isAntigravityPage(t)) await evaluate(t, `window.__agyCacheHud && window.__agyCacheHud(${json})`);
+          for (const t of list) if (injector.has(t.id) && isAntigravityPage(t)) await evaluate(t, `window.__agyCacheHud && window.__agyCacheHud(${json})`);
         }
       }
     } catch (e) {

@@ -1,0 +1,164 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createSkillsUpdater } = require('../shared/skills-update');
+
+const SHA_A = '1c4e022d3c5a6afe808d0d3113bfee11010617b5';
+const SHA_B = 'abcdef0123456789abcdef0123456789abcdef01';
+
+function makeFs({ pin = SHA_A, hasInstaller = true } = {}) {
+  let currentPin = pin;
+  return {
+    setPin(v) { currentPin = v; },
+    existsSync(p) {
+      if (p.endsWith('.pinned-commit')) return !!currentPin;
+      if (p.endsWith('install-claude.sh')) return hasInstaller;
+      return false;
+    },
+    readFileSync() { return currentPin; },
+  };
+}
+
+test('createSkillsUpdater reports unsupported when .pinned-commit is absent', async () => {
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: makeFs({ pin: '' }),
+    execFile: () => { throw new Error('must not run git'); },
+  });
+  assert.equal(updater.getSnapshot().supported, false);
+  const res = await updater.checkUpdate({ force: true });
+  assert.equal(res.status, 'unsupported');
+});
+
+test('createSkillsUpdater detects up_to_date, update_available, and honors cache interval', async () => {
+  let t = 1000;
+  let calls = 0;
+  let remote = SHA_A;
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: makeFs({ pin: SHA_A }),
+    now: () => t,
+    checkIntervalMs: 60000,
+    execFile: (cmd, args, opts, cb) => {
+      calls++;
+      assert.equal(cmd, 'git');
+      assert.deepEqual(args, ['ls-remote', '--', 'https://github.com/waydefu/agent-skills.git', 'refs/heads/main']);
+      cb(null, `${remote}\trefs/heads/main\n`, '');
+    },
+  });
+  let snap = await updater.checkUpdate();
+  assert.equal(snap.status, 'up_to_date');
+  assert.equal(snap.current, SHA_A.slice(0, 7));
+  assert.equal(calls, 1);
+
+  // Within cache interval -> no extra git call
+  remote = SHA_B;
+  t += 10000;
+  snap = await updater.checkUpdate();
+  assert.equal(snap.status, 'up_to_date');
+  assert.equal(calls, 1);
+
+  // Forced check -> detects update
+  snap = await updater.handleAction('check');
+  assert.equal(snap.status, 'update_available');
+  assert.equal(snap.latest, SHA_B.slice(0, 7));
+  assert.equal(calls, 2);
+});
+
+test('createSkillsUpdater reports error honestly on network failure and runs installer on update', async () => {
+  const fsMock = makeFs({ pin: SHA_A, hasInstaller: true });
+  const invoked = [];
+  let failRemote = true;
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: fsMock,
+    execFile: (cmd, args, opts, cb) => {
+      invoked.push([cmd, args]);
+      if (cmd === 'git') {
+        if (failRemote) return cb(new Error('offline'), '', 'fatal: unable to access');
+        return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
+      }
+      if (cmd === 'bash') return cb(null, 'ok', '');
+      return cb(new Error('unexpected command'));
+    },
+  });
+
+  let snap = await updater.checkUpdate({ force: true });
+  assert.equal(snap.status, 'error');
+  assert.match(snap.message, /unable to access/);
+
+  failRemote = false;
+  snap = await updater.checkUpdate({ force: true });
+  assert.equal(snap.status, 'update_available');
+
+  snap = await updater.handleAction('update');
+  assert.equal(snap.status, 'updated');
+  assert.match(snap.message, /pin unchanged/);
+  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['/fake/install-claude.sh', '--ref', SHA_B]]);
+});
+
+test('createSkillsUpdater fails cleanly when installer script is missing', async () => {
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: makeFs({ pin: SHA_A, hasInstaller: false }),
+    execFile: (cmd, args, opts, cb) => cb(null, `${SHA_B}\trefs/heads/main\n`, ''),
+  });
+  const snap = await updater.runUpdate();
+  assert.equal(snap.status, 'error');
+  assert.match(snap.message, /Installer not found/);
+});
+
+test('createSkillsUpdater recovers when .pinned-commit reappears, skips reinstalling current SHA, and reports timeout', async () => {
+  const fsMock = makeFs({ pin: '' });
+  let mode = 'normal';
+  let t = 5000;
+  let bashCalls = 0;
+  let changeEvents = 0;
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: fsMock,
+    now: () => t,
+    checkIntervalMs: 60000,
+    onChange: () => { changeEvents++; },
+    execFile: (cmd, args, opts, cb) => {
+      if (cmd === 'git') {
+        assert.equal(opts.env?.GIT_TERMINAL_PROMPT, '0');
+        if (mode === 'timeout') {
+          const err = new Error('killed');
+          err.killed = true;
+          return cb(err, 'partial stdout', '');
+        }
+        return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
+      }
+      if (cmd === 'bash') { bashCalls++; return cb(null, 'ok', ''); }
+      return cb(new Error('unexpected'));
+    },
+  });
+
+  assert.equal((await updater.checkUpdate()).status, 'unsupported');
+  const eventsBefore = changeEvents;
+  assert.equal((await updater.checkUpdate()).status, 'unsupported');
+  assert.equal(changeEvents, eventsBefore, 'repeated unsupported check must not emit noise');
+
+  // Reappears within checkIntervalMs -> must check immediately, not stay unsupported
+  fsMock.setPin(SHA_A);
+  assert.equal((await updater.checkUpdate()).status, 'update_available');
+
+  // External sync moved pin to latest SHA -> runUpdate must not re-run installer
+  fsMock.setPin(SHA_B);
+  const res = await updater.runUpdate();
+  assert.equal(res.status, 'up_to_date');
+  assert.equal(bashCalls, 0);
+
+  // Timeout surfaces clear error instead of partial stdout
+  fsMock.setPin(SHA_A);
+  mode = 'timeout';
+  const errSnap = await updater.checkUpdate({ force: true });
+  assert.equal(errSnap.status, 'error');
+  assert.equal(errSnap.message, 'Timed out');
+});
