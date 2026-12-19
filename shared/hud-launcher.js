@@ -95,7 +95,7 @@ function tryListenLock(sockPath, isWin = process.platform === 'win32', onYieldRe
   });
 }
 
-async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin = process.platform === 'win32', probeTimeoutMs = 1500, onYieldRequest = null } = {}) {
+async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin = process.platform === 'win32', probeTimeoutMs = 1500, onYieldRequest = null, probe = probeLock } = {}) {
   const sockPath = lockPath || defaultLockPath(name, port);
   const staleId = isWin ? null : lockIdentity(sockPath);
   const first = await tryListenLock(sockPath, isWin, onYieldRequest);
@@ -108,7 +108,7 @@ async function acquireInstanceLock({ name, port, lockPath, log = () => {}, isWin
   // 別人可能剛 bind、還沒 listen（此時也會拒絕連線），所以隔一下再探一次。
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise((r) => setTimeout(r, 50));
-    if (await probeLock(sockPath, probeTimeoutMs)) return { acquired: false, server: null, lockPath: sockPath };
+    if (await probe(sockPath, probeTimeoutMs)) return { acquired: false, server: null, lockPath: sockPath };
   }
   // 探測期間可能已有別人接手並建立新 socket；只刪剛才確認失效的那一個。
   try { if (lockIdentity(sockPath) === staleId) fs.unlinkSync(sockPath); } catch {}
@@ -131,7 +131,8 @@ async function isAppUp(targets) {
 }
 
 // 追蹤 App 的生死，決定何時結束啟動器、何時把鎖讓給新的啟動器。
-function createAppMonitor({ now = Date.now, handoffGraceMs = 10000 } = {}) {
+// isRunning：查 App 行程是否存在，用來分辨「已交給別的視窗並關閉」和「還在慢慢啟動」。
+function createAppMonitor({ now = Date.now, handoffGraceMs = 10000, slowStartMs = 60000, isRunning = () => false } = {}) {
   let seen = false;
   let misses = 0;
   let down = false;
@@ -154,7 +155,11 @@ function createAppMonitor({ now = Date.now, handoffGraceMs = 10000 } = {}) {
     },
     // 正常結束（代碼 0）可能是交給既有視窗，也可能是包裝腳本先退、App 還在啟動，所以留一段寬限。
     shouldYield() {
-      return down && (seen || failed || (exitedAt !== null && now() - exitedAt >= handoffGraceMs));
+      if (!down) return false;
+      if (seen || failed) return true;
+      if (exitedAt === null) return false;
+      const elapsed = now() - exitedAt;
+      return elapsed >= handoffGraceMs && (elapsed >= slowStartMs || !isRunning());
     },
   };
 }

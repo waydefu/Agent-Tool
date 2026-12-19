@@ -10,6 +10,31 @@ const DEFAULT_REPO_URL = process.env.AGENT_TOOL_SKILLS_URL || 'https://github.co
 const DEFAULT_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
+const INSTALL_BUSY = 'Another skills update is already running';
+// 三個 App 各有自己的啟動器，安裝又會比啟動器活得久，所以鎖由安裝行程自己持有：
+// exec 之後 PID 不變，安裝結束（含被終止）鎖就自然失效，不需要清理。
+// 鎖檔超過 10 分鐘也視為失效，避免 PID 被重用而永遠擋住。
+const INSTALL_SCRIPT = `
+installer=$1 sha=$2 log=$3 lock=$4
+busy() { echo '${INSTALL_BUSY}' >&2; exit 75; }
+take() { (set -C; echo $$ >"$lock") 2>/dev/null; }
+if ! take; then
+  old=$(cat "$lock" 2>/dev/null)
+  if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then
+    if [ -z "$old" ] || kill -0 "$old" 2>/dev/null; then busy; fi
+  fi
+  mv "$lock" "$lock.$$" 2>/dev/null || busy
+  if [ "$(cat "$lock.$$")" != "$old" ]; then
+    ln "$lock.$$" "$lock" 2>/dev/null
+    rm -f "$lock.$$"
+    busy
+  fi
+  rm -f "$lock.$$"
+  take || busy
+fi
+exec bash "$installer" --ref "$sha" >"$log" 2>&1
+`;
+
 function readPinnedSha(pinFile, fsImpl = fs) {
   try {
     if (!fsImpl.existsSync(pinFile)) return '';
@@ -35,6 +60,7 @@ function createSkillsUpdater(opts = {}) {
   const installer = opts.installer || DEFAULT_INSTALLER;
   const installedFile = opts.installedFile || path.join(path.dirname(installer), 'installed-commit');
   const updateLog = path.join(path.dirname(installer), 'hud-update.log');
+  const updateLock = path.join(path.dirname(installer), 'hud-update.lock');
   const repoUrl = opts.repoUrl || DEFAULT_REPO_URL;
   const checkIntervalMs = Number.isFinite(opts.checkIntervalMs) ? opts.checkIntervalMs : DEFAULT_CHECK_INTERVAL_MS;
   const execFileImpl = opts.execFile || execFile;
@@ -170,9 +196,9 @@ function createSkillsUpdater(opts = {}) {
     try {
       // 輸出寫到檔案而不是接在本程式的管道上：安裝途中啟動器結束時，腳本才不會因管道斷掉而中止。
       try {
-        await runExec('bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', installer, sha, updateLog], 180000);
+        await runExec('bash', ['-c', INSTALL_SCRIPT, 'agent-tool', installer, sha, updateLog, updateLock], 180000);
       } catch (e) {
-        if (e.message === 'Timed out') throw e;
+        if (e.message === 'Timed out' || e.message === INSTALL_BUSY) throw e;
         let last = '';
         try { last = String(fsImpl.readFileSync(updateLog, 'utf8')).trim().split(/\r?\n/).slice(-1)[0].slice(0, 120); } catch {}
         throw last ? new Error(last) : e;
@@ -208,4 +234,4 @@ function createSkillsUpdater(opts = {}) {
   return { checkUpdate, runUpdate, handleAction, getSnapshot };
 }
 
-module.exports = { createSkillsUpdater, readPinnedSha, DEFAULT_PIN_FILE, DEFAULT_INSTALLER };
+module.exports = { createSkillsUpdater, INSTALL_SCRIPT, INSTALL_BUSY, readPinnedSha, DEFAULT_PIN_FILE, DEFAULT_INSTALLER };

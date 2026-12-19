@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createSkillsUpdater } = require('../shared/skills-update');
+const { createSkillsUpdater, INSTALL_SCRIPT, INSTALL_BUSY } = require('../shared/skills-update');
 
 const SHA_A = '1c4e022d3c5a6afe808d0d3113bfee11010617b5';
 const SHA_B = 'abcdef0123456789abcdef0123456789abcdef01';
@@ -104,7 +104,7 @@ test('createSkillsUpdater reports error honestly on network failure and runs ins
   snap = await updater.handleAction('update');
   assert.equal(snap.status, 'updated');
   assert.match(snap.message, /pin unchanged/);
-  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['-c', 'exec bash "$1" --ref "$2" >"$3" 2>&1', 'agent-tool', '/fake/install-claude.sh', SHA_B, path.join('/fake', 'hud-update.log')]]);
+  assert.deepEqual(invoked[invoked.length - 1], ['bash', ['-c', INSTALL_SCRIPT, 'agent-tool', '/fake/install-claude.sh', SHA_B, path.join('/fake', 'hud-update.log'), path.join('/fake', 'hud-update.lock')]]);
 });
 
 test('createSkillsUpdater fails cleanly when installer script is missing', async () => {
@@ -231,4 +231,38 @@ test('installer survives the launcher exiting mid-update and failures surface it
     const updater = createSkillsUpdater({ pinFile, installer, execFile: eval(remote) });
     const snap = await updater.runUpdate();
     assert.deepEqual([snap.status, snap.message], ['error', 'npm test failed']);
+  });
+
+test('only one installer runs at a time across launchers, and stale locks do not block',
+  { skip: process.platform === 'win32' && 'needs a POSIX bash' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-tool-install-lock-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const installer = path.join(dir, 'install-claude.sh');
+    const lock = path.join(dir, 'hud-update.lock');
+    const runs = path.join(dir, 'runs');
+    const count = () => fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').trim().split('\n').length : 0;
+    fs.writeFileSync(installer, `echo run >> "${runs}"; sleep 0.6\n`);
+    const run = () => new Promise((resolve) => {
+      const c = spawn('bash', ['-c', INSTALL_SCRIPT, 'agent-tool', installer, SHA_B, path.join(dir, 'hud-update.log'), lock], { stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = '';
+      c.stderr.on('data', (d) => { err += d; });
+      c.once('close', (code) => resolve([code, err.trim()]));
+    });
+
+    const results = await Promise.all([run(), run(), run()]);
+    assert.equal(count(), 1);
+    assert.deepEqual(results.map((r) => r[0]).sort(), [0, 75, 75]);
+    assert.equal(results.find((r) => r[0] === 75)[1], INSTALL_BUSY);
+
+    // The finished installer's PID is dead: the next run takes over.
+    assert.equal((await run())[0], 0);
+    assert.equal(count(), 2);
+
+    // A live PID blocks while the lock is fresh, not once it is older than any install.
+    fs.writeFileSync(lock, `${process.pid}\n`);
+    assert.equal((await run())[0], 75);
+    const old = new Date(Date.now() - 11 * 60 * 1000);
+    fs.utimesSync(lock, old, old);
+    assert.equal((await run())[0], 0);
+    assert.equal(count(), 3);
   });

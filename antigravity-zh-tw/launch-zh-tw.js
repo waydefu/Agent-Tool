@@ -12,7 +12,7 @@ const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session'
 const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
 const OWNER_TTL_MS = 300000;
@@ -130,6 +130,7 @@ const injector = createTargetInjector({ log });
   if (!up) {
     if (!EXE) {
       log('Antigravity.app not found in /Applications or ~/Applications; set AGENT_TOOL_ANTIGRAVITY_EXE');
+      await releaseLock(lock);
       macDialog('Antigravity', LANG === 'en'
         ? 'Antigravity.app was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_ANTIGRAVITY_EXE.'
         : '在 /Applications 或 ~/Applications 找不到 Antigravity.app。請把 App 移到那裡，或設定 AGENT_TOOL_ANTIGRAVITY_EXE。');
@@ -146,6 +147,8 @@ const injector = createTargetInjector({ log });
       process.exit(1);
     }
   }
+  // 鎖拿到時 App 就在（可能只是暫時沒回應）：記為已啟動，之後它關閉才會讓位。
+  if (up) app.onUp();
   let tick = 0;
   let skillsBridge = null;
   const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });

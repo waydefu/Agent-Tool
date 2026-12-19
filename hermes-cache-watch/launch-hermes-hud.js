@@ -102,7 +102,7 @@ function isMainPage(t) {
 
 (async () => {
   let up = false;
-  const app = createAppMonitor();
+  const app = createAppMonitor({ isRunning: isHermesRunning });
   let initialList = [];
   // 擁有者檢查逾時不代表沒有除錯埠：重試幾次，仍逾時就視為已啟動，交給主迴圈繼續重試，不提示重啟。
   for (let attempt = 0; attempt < 3 && !up; attempt++) {
@@ -145,6 +145,7 @@ function isMainPage(t) {
     const exe = resolveExe();
     if (IS_MAC && !exe) {
       log('Hermes.app not found in /Applications or ~/Applications; set AGENT_TOOL_HERMES_EXE');
+      await releaseLock(lock);
       macDialog('Hermes HUD', LANG === 'en'
         ? 'Hermes.app was not found in /Applications or ~/Applications. Move it there, or set AGENT_TOOL_HERMES_EXE.'
         : '在 /Applications 或 ~/Applications 找不到 Hermes.app。請把 App 移到那裡，或設定 AGENT_TOOL_HERMES_EXE。');
@@ -162,6 +163,8 @@ function isMainPage(t) {
     }
   }
 
+  // 鎖拿到時 App 就在（可能只是暫時沒回應）：記為已啟動，之後它關閉才會讓位。
+  if (up) app.onUp();
   let tick = 0;
   let lastCache = null, lastQuota = null;
   let skillsBridge = null;
