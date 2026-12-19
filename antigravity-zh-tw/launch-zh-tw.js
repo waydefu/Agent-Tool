@@ -12,7 +12,7 @@ const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session'
 const { resolveMacExe, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireInstanceLock, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createSkillsBridge } = require('../shared/hud-launcher');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
 const OWNER_TTL_MS = 300000;
@@ -112,12 +112,24 @@ function isAntigravityPage(t) {
 const injector = createTargetInjector({ log });
 
 (async () => {
-  const { up } = await pickPort();
-  const lock = await acquireInstanceLock({ name: 'antigravity', port: PORT, log });
+  let { up } = await pickPort();
+  let misses = 0;
+  let seen = false;
+  let crashed = false;
+  const isUp = async () => {
+    try { await targets(); return true; } catch (e) {
+      if (e.code === 'UNTRUSTED_CDP') { log('refused untrusted CDP listener'); process.exit(1); }
+      return e.code === 'CDP_CHECK_TIMEOUT';
+    }
+  };
+  // App 已關閉（曾連上、現在連不上）或啟動即當掉時才讓位；仍在等 App 首次啟動時不讓。
+  const onYieldRequest = () => { if (misses > 0 && (seen || crashed)) { log('app is closed; yielding to a new launcher'); process.exit(0); } };
+  const lock = await acquireLauncherLock({ name: 'antigravity', port: PORT, log, isUp, onYieldRequest });
   if (!lock.acquired) {
     log('another launcher instance is already running; exiting');
     process.exit(0);
   }
+  up = lock.up;
   if (!up) {
     if (!EXE) {
       log('Antigravity.app not found in /Applications or ~/Applications; set AGENT_TOOL_ANTIGRAVITY_EXE');
@@ -130,14 +142,13 @@ const injector = createTargetInjector({ log });
     try {
       const child = spawn(EXE, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', ...appArgs()], { detached: true, stdio: 'ignore' });
       child.on('error', (e) => { log('Antigravity launch failed: ' + String(e.code || 'unknown')); process.exit(1); });
+      child.on('exit', (code, signal) => { if (code || signal) crashed = true; });
       child.unref();
     } catch (e) {
       log('Antigravity launch failed: ' + String(e.code || 'unknown'));
       process.exit(1);
     }
   }
-  let misses = 0;
-  let seen = false;
   let tick = 0;
   let skillsBridge = null;
   const skillsUpdater = createSkillsUpdater({ onChange: () => { if (skillsBridge) skillsBridge.onChange(); } });

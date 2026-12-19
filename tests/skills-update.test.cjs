@@ -6,16 +6,19 @@ const { createSkillsUpdater } = require('../shared/skills-update');
 const SHA_A = '1c4e022d3c5a6afe808d0d3113bfee11010617b5';
 const SHA_B = 'abcdef0123456789abcdef0123456789abcdef01';
 
-function makeFs({ pin = SHA_A, hasInstaller = true } = {}) {
+function makeFs({ pin = SHA_A, hasInstaller = true, installed = '' } = {}) {
   let currentPin = pin;
+  let currentInstalled = installed;
   return {
+    setInstalled(v) { currentInstalled = v; },
     setPin(v) { currentPin = v; },
     existsSync(p) {
       if (p.endsWith('.pinned-commit')) return !!currentPin;
+      if (p.endsWith('installed-commit')) return !!currentInstalled;
       if (p.endsWith('install-claude.sh')) return hasInstaller;
       return false;
     },
-    readFileSync() { return currentPin; },
+    readFileSync(p) { return p.endsWith('installed-commit') ? currentInstalled : currentPin; },
   };
 }
 
@@ -81,7 +84,7 @@ test('createSkillsUpdater reports error honestly on network failure and runs ins
         if (failRemote) return cb(new Error('offline'), '', 'fatal: unable to access');
         return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
       }
-      if (cmd === 'bash') return cb(null, 'ok', '');
+      if (cmd === 'bash') { fsMock.setInstalled(args[2]); return cb(null, 'ok', ''); }
       return cb(new Error('unexpected command'));
     },
   });
@@ -162,4 +165,40 @@ test('createSkillsUpdater recovers when .pinned-commit reappears, skips reinstal
   const errSnap = await updater.checkUpdate({ force: true });
   assert.equal(errSnap.status, 'error');
   assert.equal(errSnap.message, 'Timed out');
+});
+
+test('createSkillsUpdater settles to up_to_date after an update that leaves .pinned-commit unchanged', async () => {
+  const fsMock = makeFs({ pin: SHA_A, installed: SHA_A });
+  let installs = 0;
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: fsMock,
+    execFile: (cmd, args, opts, cb) => {
+      if (cmd === 'git') return cb(null, `${SHA_B}\trefs/heads/main\n`, '');
+      installs++;
+      fsMock.setInstalled(args[2]);
+      return cb(null, 'ok', '');
+    },
+  });
+  assert.equal((await updater.checkUpdate({ force: true })).status, 'update_available');
+  assert.equal((await updater.handleAction('update')).status, 'updated');
+  const after = await updater.checkUpdate({ force: true });
+  assert.equal(after.status, 'up_to_date');
+  assert.equal(after.current, SHA_B.slice(0, 7));
+  assert.equal((await updater.handleAction('update')).status, 'up_to_date');
+  assert.equal(installs, 1);
+});
+
+test('createSkillsUpdater reports an error when the installer exits 0 without recording the commit', async () => {
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: makeFs({ pin: SHA_A, installed: SHA_A }),
+    execFile: (cmd, args, opts, cb) => cb(null, cmd === 'git' ? `${SHA_B}\trefs/heads/main\n` : 'ok', ''),
+  });
+  await updater.checkUpdate({ force: true });
+  const snap = await updater.handleAction('update');
+  assert.equal(snap.status, 'error');
+  assert.match(snap.message, /did not change/);
 });

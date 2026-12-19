@@ -5,8 +5,9 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
-const { createHudLoader, createSkillsBridge, acquireInstanceLock } = require('../shared/hud-launcher');
+const { createHudLoader, createSkillsBridge, acquireInstanceLock, acquireLauncherLock } = require('../shared/hud-launcher');
 
 class FakeWebSocket {
   constructor(url) {
@@ -240,4 +241,90 @@ test('createHudLoader does not poison mtime on transient read error and reloads 
   assert.equal(loader.get(), '');
 
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// 用真的子行程持有鎖：handler 決定它收到讓位請求時是否結束。
+function spawnHolder(lockPath, yields) {
+  const code = `require(${JSON.stringify(path.join(__dirname, '..', 'shared', 'hud-launcher.js'))})
+    .acquireInstanceLock({ lockPath: ${JSON.stringify(lockPath)}, onYieldRequest: () => { if (${yields}) process.exit(0); } })
+    .then((l) => { console.log(l.acquired ? 'held' : 'busy'); setInterval(() => {}, 1000); });`;
+  const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+  return new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.stdout.once('data', (d) => resolve({ child, out: String(d).trim() }));
+  });
+}
+
+function tempLock(t) {
+  if (process.platform === 'win32') return `\\\\.\\pipe\\agent-tool-test-${process.pid}-${Date.now()}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-tool-lock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, 'l.sock');
+}
+
+test('acquireLauncherLock takes over from a launcher whose app was closed', async (t) => {
+  const lockPath = tempLock(t);
+  const { child, out } = await spawnHolder(lockPath, true);
+  t.after(() => child.kill());
+  assert.equal(out, 'held');
+  const lock = await acquireLauncherLock({ lockPath, isUp: async () => false, waitMs: 50, maxWaitMs: 15000 });
+  assert.equal(lock.acquired, true);
+  assert.equal(lock.up, false, 'caller must start the app');
+  await new Promise((r) => lock.server.close(r));
+});
+
+test('acquireLauncherLock defers to a live app, waits out a starting one, and gives up at the deadline', async (t) => {
+  const lockPath = tempLock(t);
+  const { child } = await spawnHolder(lockPath, false);
+  t.after(() => child.kill());
+  const live = await acquireLauncherLock({ lockPath, isUp: async () => true, waitMs: 20 });
+  assert.deepEqual([live.acquired, live.up], [false, true]);
+
+  let calls = 0;
+  const starting = await acquireLauncherLock({ lockPath, isUp: async () => ++calls > 2, waitMs: 20 });
+  assert.deepEqual([starting.acquired, starting.up, calls], [false, true, 3]);
+
+  const stuck = await acquireLauncherLock({ lockPath, isUp: async () => false, waitMs: 20, maxWaitMs: 100 });
+  assert.deepEqual([stuck.acquired, stuck.up], [false, false]);
+});
+
+test('createSkillsBridge ignores update requests without an available update or inside the cooldown', async () => {
+  let status = 'up_to_date';
+  let clock = 0;
+  const actions = [];
+  const updater = {
+    async checkUpdate() {},
+    async handleAction(a) { actions.push(a); },
+    getSnapshot: () => ({ supported: true, status }),
+  };
+  const bridge = createSkillsBridge({
+    updater,
+    now: () => clock,
+    ensureOwner: () => {},
+    evaluate: async () => true,
+    evalValue: async () => 'update',
+  });
+  const step = (tick) => bridge.step([{ id: 'p' }], { hasTarget: () => true, tick });
+
+  await step(1);
+  assert.deepEqual(actions, [], 'no update available');
+  status = 'update_available';
+  await step(2);
+  await step(3);
+  assert.deepEqual(actions, ['update'], 'second request is inside the cooldown');
+  clock = 60000;
+  await step(4);
+  assert.equal(actions.length, 2);
+});
+
+test('createSkillsBridge re-pushes unchanged state every repushEveryTicks', async () => {
+  let pushes = 0;
+  const bridge = createSkillsBridge({
+    updater: { async checkUpdate() {}, getSnapshot: () => ({ supported: true, status: 'up_to_date' }) },
+    ensureOwner: () => {},
+    evaluate: async () => { pushes++; return true; },
+    evalValue: async () => '',
+  });
+  for (let tick = 1; tick <= 30; tick++) await bridge.step([{ id: 'p' }], { hasTarget: () => true, tick });
+  assert.equal(pushes, 3, 'first push, tick 15, tick 30');
 });

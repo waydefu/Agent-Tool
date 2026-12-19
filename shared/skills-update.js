@@ -20,6 +20,12 @@ function readPinnedSha(pinFile, fsImpl = fs) {
   }
 }
 
+// 更新按鈕執行的安裝腳本更新的是 Claude Code 外掛，並把結果寫在同目錄的 installed-commit；
+// 以它為準，沒有這個紀錄才退回共用副本的 .pinned-commit。
+function readCurrentSha(installedFile, pinFile, fsImpl = fs) {
+  return readPinnedSha(installedFile, fsImpl) || readPinnedSha(pinFile, fsImpl);
+}
+
 function shortSha(sha) {
   return SHA_RE.test(String(sha || '')) ? String(sha).slice(0, 7).toLowerCase() : '';
 }
@@ -27,6 +33,7 @@ function shortSha(sha) {
 function createSkillsUpdater(opts = {}) {
   const pinFile = opts.pinFile || DEFAULT_PIN_FILE;
   const installer = opts.installer || DEFAULT_INSTALLER;
+  const installedFile = opts.installedFile || path.join(path.dirname(installer), 'installed-commit');
   const repoUrl = opts.repoUrl || DEFAULT_REPO_URL;
   const checkIntervalMs = Number.isFinite(opts.checkIntervalMs) ? opts.checkIntervalMs : DEFAULT_CHECK_INTERVAL_MS;
   const execFileImpl = opts.execFile || execFile;
@@ -34,7 +41,7 @@ function createSkillsUpdater(opts = {}) {
   const now = opts.now || Date.now;
   const onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
 
-  let current = readPinnedSha(pinFile, fsImpl);
+  let current = readCurrentSha(installedFile, pinFile, fsImpl);
   let state = {
     supported: !!current,
     status: current ? 'idle' : 'unsupported', // idle | checking | up_to_date | update_available | updating | updated | error | unsupported
@@ -82,7 +89,7 @@ function createSkillsUpdater(opts = {}) {
   }
 
   async function checkUpdate({ force = false } = {}) {
-    current = readPinnedSha(pinFile, fsImpl);
+    current = readCurrentSha(installedFile, pinFile, fsImpl);
     const hasInstaller = fsImpl.existsSync(installer);
     if (!current) {
       if (state.status !== 'unsupported' || state.supported || state.hasInstaller !== hasInstaller || state.checkedAt !== 0) {
@@ -131,7 +138,7 @@ function createSkillsUpdater(opts = {}) {
       if (onChange) { try { onChange(getSnapshot()); } catch {} }
       return getSnapshot();
     }
-    current = readPinnedSha(pinFile, fsImpl);
+    current = readCurrentSha(installedFile, pinFile, fsImpl);
     const hasInstaller = fsImpl.existsSync(installer);
     if (!current) {
       if (state.status !== 'unsupported' || state.supported || state.hasInstaller !== hasInstaller || state.checkedAt !== 0) {
@@ -161,9 +168,9 @@ function createSkillsUpdater(opts = {}) {
     emit({ status: 'updating', message: '' });
     try {
       await runExec('bash', [installer, '--ref', sha], 180000);
-      const afterPin = readPinnedSha(pinFile, fsImpl);
-      const pinSynced = afterPin === sha;
-      current = afterPin || current;
+      current = readCurrentSha(installedFile, pinFile, fsImpl) || current;
+      if (current !== sha) throw new Error('Installer finished but the installed commit did not change');
+      const pinSynced = readPinnedSha(pinFile, fsImpl) === sha;
       emit({
         status: 'updated',
         current: shortSha(current),
