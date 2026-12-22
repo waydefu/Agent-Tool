@@ -45,5 +45,24 @@
   // 使用者要求減少動態效果時，關閉 HUD 內的所有轉場。
   const reducedMotionCss = (scope) => `@media (prefers-reduced-motion:reduce){${scope} *{transition:none!important}}`;
 
-  window.__agentHudKit = { version: 1, visibleRect, edgeShift, degrade, bindKeyActivate, focusCss, reducedMotionCss };
+  // 面板還能往下捲時加上 more class，搭配 scrollHintCss 在底部顯示淡出提示，讓人知道下面還有內容。
+  // 每個元素只綁一次捲動與尺寸監聽（開啟面板、視窗縮放時自動更新）；回傳的函式可在換內容後手動更新。
+  function scrollHint(el) {
+    const update = () => {
+      if (!el || !el.classList) return;
+      el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    };
+    if (el && !el.__agentScrollHint) {
+      el.__agentScrollHint = true;
+      el.addEventListener?.('scroll', update, { passive: true });
+      if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(el);
+    }
+    return update;
+  }
+
+  // 底部淡出提示：sticky 貼在捲動區底部，負邊距不佔版面，不攔截點擊；bg 是面板底色。
+  const scrollHintCss = (boxSel, bg) =>
+    `${boxSel}.more::after{content:'';position:sticky;display:block;bottom:0;height:2.5em;margin-top:-2.5em;background:linear-gradient(transparent,${bg});pointer-events:none}`;
+
+  window.__agentHudKit = { version: 2, visibleRect, edgeShift, degrade, bindKeyActivate, focusCss, reducedMotionCss, scrollHint, scrollHintCss };
 })();

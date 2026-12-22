@@ -22,6 +22,7 @@
 #hermes-cache-hud .pill{cursor:pointer;padding:.18em .72em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.35em;font-size:.96em}
 #hermes-cache-hud .pill:hover{background:#34343c}
 #hermes-cache-hud .pill b{font-weight:600}
+${kit.scrollHintCss('#hermes-cache-hud .box', '#1e1e24')}
 ${kit.focusCss('#hermes-cache-hud', ['.pill', '.skills-dot', '.tab', '[role="button"]', '.picker', '.conv', '.badge', '.link', '.pin-btn'])}
 ${kit.reducedMotionCss('#hermes-cache-hud')}
 #hermes-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -296,7 +297,7 @@ ${kit.reducedMotionCss('#hermes-cache-hud')}
     }
     q.innerHTML = groups.map((g) => {
       const label = (!g.name || g.name === '週額度 / 五小額度' || g.name === 'Weekly / 5h')
-        ? t('GPT 額度', 'GPT Quota')
+        ? t('GPT 剩餘', 'GPT left')
         : g.name;
       const ordered = [...(g.buckets || [])].sort((a, b) => (a.window === 'week' ? -1 : 1) - (b.window === 'week' ? -1 : 1));
       return `<span>${esc(label)}</span>` + ordered.map((b) => {
@@ -324,6 +325,7 @@ ${kit.reducedMotionCss('#hermes-cache-hud')}
     const setBoxHtml = (html) => {
       box.innerHTML = html;
       if (typeof box.scrollTop === 'number') box.scrollTop = prevScroll;
+      kit.scrollHint(box)();
     };
     if (!d || ((!d.models || !d.models.length) && (!d.recent || !d.recent.length))) {
       pill.innerHTML = `${t('快取', 'Cache')} <b>${t('無資料', 'No data')}</b>`;
@@ -398,7 +400,7 @@ ${kit.reducedMotionCss('#hermes-cache-hud')}
     }
 
     const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('有新資料時自動更新', 'updates when new data arrives')}</span>` +
       (hasExpanded ? `<span class="link" role="button" tabindex="0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
     setBoxHtml(h);
     place();

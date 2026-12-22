@@ -161,6 +161,11 @@ for (const [file, product] of [
     assert.match(h.box.innerHTML, /By model/);
     assert.match(h.box.innerHTML, /Cached input/);
     assert.match(h.box.innerHTML, /User 系統工具 title/, 'conversation titles must not be translated');
+    assert.match(h.box.innerHTML, /updates when new data arrives/);
+    assert.doesNotMatch(h.box.innerHTML, /every 30 seconds/);
+    assert.match(h.box.innerHTML, /\d+ zero-hit/);
+    assert.doesNotMatch(h.box.innerHTML, /0%×/);
+    if (product === 'Codex') assert.match(h.quota.innerHTML, /^<span class="qtag">Left<\/span>/);
     h.openTab('context');
     assert.match(h.box.innerHTML, /Context breakdown|Used/);
     assert.match(h.box.innerHTML, /Built-in tools/);
@@ -173,6 +178,9 @@ for (const [file, product] of [
     h.push(sampleData());
     assert.match(h.pill.innerHTML, /快取 <b[^>]*>40%<\/b>.*上下文 <b[^>]*>50%<\/b>/);
     assert.match(h.box.innerHTML, /快取與各模型統計/);
+    assert.match(h.box.innerHTML, /有新資料時自動更新/);
+    assert.match(h.box.innerHTML, /零命中 \d+ 次/);
+    assert.match(h.box.innerHTML, /<em style="color:#[0-9a-f]{6}">\d+(\.\d+)?%<\/em>/, 'model rows color the hit rate');
     h.openTab('context');
     assert.match(h.box.innerHTML, /系統工具/);
   });
@@ -221,6 +229,8 @@ test('Antigravity English quota tooltip, full labels, integer %, scrollTop, hidd
   assert.match(h.quota.innerHTML, /<span title="Gemini Models">Gemini<\/span>/);
   assert.match(h.quota.innerHTML, /<span title="Claude and GPT models">Claude\/GPT<\/span>/);
   assert.equal((h.quota.innerHTML.match(/<svg/g) || []).length, 2, 'absent remainingFraction must not appear');
+  assert.match(h.quota.innerHTML, /^<span class="qtag">Left<\/span>/);
+  assert.doesNotMatch(h.quota.innerHTML, /class="qtag">(5h|Weekly)</, 'a single ring per group needs no window tag');
 
   h.push(sampleData({ hit: 92.4, recent: [{ ...sampleData().recent[0], hit: 92.4, cache: 924, uncached: 76, breakdown: { ...sampleData().recent[0].breakdown, used_pct: 61.3 } }] }));
   assert.match(h.pill.innerHTML, /Cache <b[^>]*>92%<\/b>.*Context <b[^>]*>61%<\/b>/);
@@ -411,7 +421,7 @@ test('Hermes HUD renders localization, fallback anchor, font vars, pinning, comp
     assert.equal(h.root.style.right, String(1280 - 1032 + 8) + 'px');
     assert.match(h.pill.innerHTML, /80%/);
     assert.doesNotMatch(h.box.innerHTML, /<script>/);
-    assert.match(h.quota.innerHTML, lang === 'zh-TW' ? /<span>GPT 額度<\/span>/ : /<span>GPT Quota<\/span>/);
+    assert.match(h.quota.innerHTML, lang === 'zh-TW' ? /<span>GPT 剩餘<\/span>/ : /<span>GPT left<\/span>/);
     assert.match(h.quota.innerHTML, lang === 'zh-TW' ? /<span class="qtag">每週<\/span>.*<span class="qtag">五小時<\/span>/ : /<span class="qtag">Weekly<\/span>.*<span class="qtag">5-hour<\/span>/);
     assert.match(h.box.innerHTML, lang === 'zh-TW' ? /近 30 天 Hermes 對話/ : /Hermes 30-day cache hit/);
     assert.equal((h.box.innerHTML.match(/data-conv="/g) || []).length, 6);
@@ -449,4 +459,16 @@ test('Hermes HUD renders localization, fallback anchor, font vars, pinning, comp
     h.push({ hit: 99, cache: 99, uncached: 1, output: 0, updated: '12:01:00', quota: [], models: [], recent });
     assert.equal(h.box.innerHTML, snapshot);
   }
+});
+
+test('Antigravity quota labels both windows when a group has two rings', async () => {
+  const h = createHudHarness('agy-cache-watch/hud.js', {
+    lang: 'zh-TW',
+    fetch: async () => ({ ok: true, json: async () => ({ response: { groups: [
+      { displayName: 'Gemini Models', buckets: [{ window: '5h', remainingFraction: 0.75, resetTime: '2026-11-21T08:00:00+08:00' }, { window: 'week', remainingFraction: 0.4, resetTime: '2026-11-22T08:00:00+08:00' }] },
+    ] } }) }),
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.match(h.quota.innerHTML, /^<span class="qtag">剩餘<\/span>/);
+  assert.match(h.quota.innerHTML, /<span class="qtag">五小時<\/span><svg.*<span class="qtag">每週<\/span><svg/);
 });

@@ -12,11 +12,16 @@
 #agy-cache-hud .quota{font-size:.92em;color:#b4b4bc;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:.25em;padding:.18em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42}
 #agy-cache-hud .quota.stale{opacity:.55}
 #agy-cache-hud .quota:empty{display:none}
-#agy-cache-hud .quota b{font-weight:600}#agy-cache-hud .quota svg{display:block;width:1.75em;height:1.75em}#agy-cache-hud .quota .sep{margin:0 .35em;color:#6e6e78}
+#agy-cache-hud .quota b{font-weight:600}#agy-cache-hud .quota svg{display:block;width:1.75em;height:1.75em}#agy-cache-hud .quota .qtag{font-size:.84em;color:#9a9aa6;font-weight:600}
+#agy-cache-hud .quota .sep{margin:0 .35em;color:#6e6e78}
 #agy-cache-hud .pill{cursor:pointer;padding:.17em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;display:flex;align-items:center;gap:.4em}
 #agy-cache-hud .pill:hover{background:#34343c}#agy-cache-hud .pill b{font-weight:600}
-#agy-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
+#agy-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:none;flex-shrink:0}
+#agy-cache-hud.compact2 .ctx-dot{display:inline-block}
+/* 空間不夠時先藏額度區的文字標籤（剩餘／每週／五小時），保留額度環；還不夠才整個藏起額度區。 */
+#agy-cache-hud.notag .quota .qtag{display:none}
 #agy-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
+${kit.scrollHintCss('#agy-cache-hud .box', '#232328')}
 ${kit.focusCss('#agy-cache-hud', ['[role="button"]', 'button', '.picker'])}
 #agy-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.92em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #agy-cache-hud .skills-dot[hidden]{display:none}
@@ -181,7 +186,7 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
       root.style.top = '';
       root.style.right = '';
       if (box && box.style) box.style.right = '';
-      if (root.classList && typeof root.classList.remove === 'function') for (const k of ['compact', 'compact2', 'hud-off']) root.classList.remove(k);
+      if (root.classList && typeof root.classList.remove === 'function') for (const k of ['notag', 'compact', 'compact2', 'hud-off']) root.classList.remove(k);
       return;
     }
     const right = Math.max(8, Math.round(winW - a.left + 8));
@@ -198,10 +203,10 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
         const crumbRect = visibleRect(a.bar.firstElementChild);
         const minLeft = Math.min(crumbRect ? crumbRect.right + 12 : barRect.left + 12, barRect.left + 140);
         const avail = a.left - 8 - minLeft;
-        if (kit.degrade(root, ['compact', 'compact2'], () => root.offsetWidth <= avail) < 0) { cl.add('hud-off'); cl.remove('open'); }
+        if (kit.degrade(root, ['notag', 'compact', 'compact2'], () => root.offsetWidth <= avail) < 0) { cl.add('hud-off'); cl.remove('open'); }
         else cl.remove('hud-off');
       } else {
-        for (const k of ['compact', 'compact2', 'hud-off']) cl.remove(k);
+        for (const k of ['notag', 'compact', 'compact2', 'hud-off']) cl.remove(k);
       }
     }
     // 下拉面板：以實際矩形夾在視窗內（左緣 ≥ 8px、右緣 ≤ 視窗寬 - 8px）。
@@ -372,7 +377,7 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
     const ctxText = b
       ? `${t('上下文', 'Context')} ${wan(b.used)} / ${wan(b.limit)} (${b.used_pct}%)`
       : `${t('上下文', 'Context')} ${wan(c.context)} token`;
-    return `<div class="muted">${ctxText} · ${c.calls.length} ${t('次呼叫', 'calls')} · <span title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">0%×${c.zero}</span> · ${t('快取讀取', 'Cached input')} ${wan(c.cache)} · ${t('未命中', 'Uncached')} ${wan(c.uncached)}</div><div class="spark">` +
+    return `<div class="muted">${ctxText} · ${c.calls.length} ${t('次呼叫', 'calls')} · <span title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${t('零命中 ', '')}${c.zero}${t(' 次', ' zero-hit')}</span> · ${t('快取讀取', 'Cached input')} ${wan(c.cache)} · ${t('未命中', 'Uncached')} ${wan(c.uncached)}</div><div class="spark">` +
       c.calls.slice(-80).map(([hit, m, u, cr, o]) => `<span title="${esc(m)} · ${t('命中', 'Hit')} ${hit}% · ${t('快取', 'Cache')} ${wan(cr)} · ${t('未命中', 'Uncached')} ${wan(u)} · ${t('輸出', 'Output')} ${wan(o)}" style="height:${Math.max(hit, 4)}%;background:${hit === 0 ? '#f85149' : color(hit)}"></span>`).join('') + '</div>' +
       (showCtxLink && b ? `<div class="link" role="button" tabindex="0" data-ctx-id="${esc(c.id)}">▸ ${t('上下文結構明細', 'View context breakdown')}</div>` : '');
   };
@@ -414,6 +419,7 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
     const setBoxHtml = (html) => {
       box.innerHTML = html;
       if (typeof box.scrollTop === 'number') box.scrollTop = prevScroll;
+      kit.scrollHint(box)();
     };
     if (!d || !d.models || !d.models.length) {
       pill.innerHTML = `${t('快取', 'Cache')} <b>${t('無資料', 'No data')}</b>`;
@@ -458,7 +464,7 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
       }).join('') + `</select>`;
       h += renderContextBreakdown(targetCtx);
       const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-      h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+      h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('有新資料時自動更新', 'updates when new data arrives')}</span>` +
         (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
       setBoxHtml(h);
       place();
@@ -484,8 +490,8 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
       const subs = m.subs || [];
       const singleFullSub = subs.length === 1 && subs[0].calls === m.calls;
       const subBadge = singleFullSub ? ` <span class="badge" style="cursor:default" title="${t('全部呼叫皆來自此子代理', 'All calls from this subagent')}">${t('子代理', 'Sub')} ${esc(subs[0].agent)}</span>` : '';
-      return `<div class="row"><i style="background:${color(m.hit)}"></i><span>${esc(m.name)}${subBadge}</span><span class="muted" title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${m.calls} ${t('次', 'calls')} · 0%×${m.zero}</span><em>${m.hit}%</em></div>` +
-        (singleFullSub ? '' : subs.map((x, idx, arr) => `<div class="subrow"><span class="tree">${idx === arr.length - 1 ? '└' : '├'}</span><span>${t('子代理', 'Subagent')} ${esc(x.agent)}</span><span class="muted">${x.calls} ${t('次', 'calls')} · 0%×${x.zero}</span><em>${x.hit}%</em></div>`).join(''));
+      return `<div class="row"><i style="background:${color(m.hit)}"></i><span>${esc(m.name)}${subBadge}</span><span class="muted" title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${m.calls} ${t('次', 'calls')} · ${t('零命中 ', '')}${m.zero}${t(' 次', ' zero-hit')}</span><em style="color:${color(m.hit)}">${m.hit}%</em></div>` +
+        (singleFullSub ? '' : subs.map((x, idx, arr) => `<div class="subrow"><span class="tree">${idx === arr.length - 1 ? '└' : '├'}</span><span>${t('子代理', 'Subagent')} ${esc(x.agent)}</span><span class="muted">${x.calls} ${t('次', 'calls')} · ${t('零命中 ', '')}${x.zero}${t(' 次', ' zero-hit')}</span><em style="color:${color(x.hit)}">${x.hit}%</em></div>`).join(''));
     }).join('');
     const roots = d.recent.filter((c) => !c.parent || !d.recent.some((p) => p.id === c.parent));
     h += `<h4>${t('各對話（點一下展開明細，徽章展開子代理）', 'Conversations (click to expand; badge toggles subagents)')}</h4>` + roots.map((c) => {
@@ -497,7 +503,7 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
         (kidsOpen ? cKids.map((k) => `<div class="row conv" role="button" tabindex="0" data-conv="${esc(k.id)}" style="padding-left:1.33em"><span class="muted">└ ${k.id === cur?.id ? '▶ ' : ''}${name(k)}</span><span class="muted">${esc(k.time)}</span><em style="color:${color(k.hit)}">${k.hit}%</em></div>` + (expanded.has(k.id) ? detail(k, true) : '')).join('') : '');
     }).join('');
     const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('有新資料時自動更新', 'updates when new data arrives')}</span>` +
       (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
     setBoxHtml(h);
     place();
@@ -524,13 +530,16 @@ ${kit.reducedMotionCss('#agy-cache-hud')}`;
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const groups = (await res.json()).response?.groups || [];
       if (window.__agyHudGen !== GEN) return;
-      q.innerHTML = groups.map((g) => {
+      q.innerHTML = (groups.length ? `<span class="qtag">${t('剩餘', 'Left')}</span>` : '') + groups.map((g) => {
         const displayName = String(g.displayName || 'Models');
         const name = GROUP[displayName] || displayName.replace(/^Gemini 4 /, '');
         const fullName = displayName;
-        return `<span title="${esc(fullName)}">${esc(name)}</span>` + (g.buckets || []).filter((b) => b.remainingFraction != null && Number.isFinite(Number(b.remainingFraction))).map((b) => {
+        const buckets = (g.buckets || []).filter((b) => b.remainingFraction != null && Number.isFinite(Number(b.remainingFraction)));
+        return `<span title="${esc(fullName)}">${esc(name)}</span>` + buckets.map((b) => {
           const p = Math.max(0, Math.min(100, Math.round(Number(b.remainingFraction) * 100)));
-          return ring(p, `${fullName} ${b.window === '5h' ? t('五小時', '5-hour') : t('每週', 'weekly')} ${t('限額剩餘', 'quota remaining')} ${p}% · ${when(b.resetTime)}`);
+          // 同一組有兩個額度環時標上時段，否則分不出哪個是五小時、哪個是每週。
+          const tag = buckets.length > 1 ? `<span class="qtag">${b.window === '5h' ? t('五小時', '5h') : t('每週', 'Weekly')}</span>` : '';
+          return tag + ring(p, `${fullName} ${b.window === '5h' ? t('五小時', '5-hour') : t('每週', 'weekly')} ${t('限額剩餘', 'quota remaining')} ${p}% · ${when(b.resetTime)}`);
         }).join('');
       }).join('<span class="sep">｜</span>');
       q.title = '';
