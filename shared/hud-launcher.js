@@ -32,10 +32,29 @@ function createHudLoader(hudPath, buildPrefix = () => '') {
   };
 }
 
+// 鎖 socket 不放在共用的 /tmp 根目錄，免得其他本機帳號先佔用同名路徑、讓啟動器靜默結束。
+// 優先用 $XDG_RUNTIME_DIR（本來就是 0700 且屬於本人）；否則用 tmpdir 下依 uid 命名的 0700 私有目錄。
+// 目錄必須是真目錄（非符號連結）、屬於目前使用者、權限不含群組／其他人，否則拒絕使用並退回舊的 tmp 路徑。
+function privateLockDir(uid, env = process.env, fsImpl = fs, tmp = os.tmpdir()) {
+  const trusted = (dir) => {
+    try {
+      const st = fsImpl.lstatSync(dir);
+      return st.isDirectory() && !st.isSymbolicLink() && st.uid === uid && (st.mode & 0o077) === 0;
+    } catch { return false; }
+  };
+  const xdg = env.XDG_RUNTIME_DIR;
+  if (xdg && path.isAbsolute(xdg) && trusted(xdg)) return xdg;
+  const dir = path.join(tmp, `agent-tool-${uid}`);
+  try { fsImpl.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (!e || e.code !== 'EEXIST') return null; }
+  return trusted(dir) ? dir : null;
+}
+
 function defaultLockPath(name, port) {
   if (process.platform === 'win32') return `\\\\.\\pipe\\agent-tool-${name}-hud-${port}`;
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'u';
-  return path.join(os.tmpdir(), `agent-tool-${name}-hud-${uid}-${port}.sock`);
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const dir = uid === null ? null : privateLockDir(uid);
+  if (dir) return path.join(dir, `agent-tool-${name}-hud-${port}.sock`);
+  return path.join(os.tmpdir(), `agent-tool-${name}-hud-${uid === null ? 'u' : uid}-${port}.sock`);
 }
 
 // inode + ctime：只比 inode 不夠，檔案系統可能把剛刪掉的 inode 立刻給新檔。
@@ -203,8 +222,9 @@ async function acquireLauncherLock({ isUp, waitMs = 500, maxWaitMs = 240000, log
   }
 }
 
-function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = () => {}, checkEveryTicks = 1800, repushEveryTicks = 15, updateCooldownMs = 60000, now = Date.now } = {}) {
+function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = () => {}, checkEveryTicks = 1800, repushEveryTicks = 15, updateCooldownMs = 60000, checkCooldownMs = 60000, now = Date.now } = {}) {
   let lastUpdateAt = -Infinity;
+  let lastCheckAt = -Infinity;
   let version = 1;
   let pushedVersion = 0;
   updater.checkUpdate().catch(() => {});
@@ -242,6 +262,13 @@ function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = (
               continue;
             }
             lastUpdateAt = now();
+          } else {
+            // 檢查會執行 git ls-remote，頁面不可信，不能每次輪詢都觸發。
+            if (now() - lastCheckAt < checkCooldownMs) {
+              log('skills check request ignored: cooling down');
+              continue;
+            }
+            lastCheckAt = now();
           }
           log(`skills action requested: ${act}`);
           updater.handleAction(act).catch(() => {});
@@ -254,6 +281,7 @@ function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = (
 module.exports = {
   createHudLoader,
   defaultLockPath,
+  privateLockDir,
   probeLock,
   acquireInstanceLock,
   acquireLauncherLock,

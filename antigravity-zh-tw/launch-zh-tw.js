@@ -2,14 +2,14 @@
 // 原理：用本機除錯埠（只綁 127.0.0.1）啟動 Antigravity，再把 antigravity-zh 的
 // DOM 翻譯引擎與 zh-TW 字典注入每個視窗。App 關閉後本程式自動結束。
 // 用法：node launch-zh-tw.js
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const net = require('net');
 const path = require('path');
 const fs = require('fs');
-const { createOwnerGuard } = require('../shared/cdp-owner');
+const { createOwnerGuard, procArgvs } = require('../shared/cdp-owner');
 const { PYTHON, appArgs, localAppData } = require('../shared/app-launch');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
-const { resolveMacExe, macDialog } = require('../shared/mac-app');
+const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 const { createSkillsUpdater } = require('../shared/skills-update');
 const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
@@ -109,11 +109,23 @@ function isAntigravityPage(t) {
   } catch { return false; }
 }
 
+// App 主行程是否還在（Antigravity 2.42 起執行檔改名 antigravity-app）；偵測不到一律回傳 false，維持原本行為。
+function isAntigravityRunning() {
+  try {
+    if (process.platform === 'darwin') return !!EXE && macAppRunning(EXE);
+    if (process.platform === 'win32') {
+      const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH'], { encoding: 'utf8', windowsHide: true });
+      return /Antigravity\.exe/i.test(out);
+    }
+    return procArgvs().some((a) => /^antigravity(-app)?$/.test(path.basename(a[0] || '')) && !a.some((x) => x.startsWith('--type=')));
+  } catch { return false; }
+}
+
 const injector = createTargetInjector({ log });
 
 (async () => {
   let { up } = await pickPort();
-  const app = createAppMonitor();
+  const app = createAppMonitor({ isRunning: isAntigravityRunning });
   const lockOpts = {
     name: 'antigravity',
     port: PORT,

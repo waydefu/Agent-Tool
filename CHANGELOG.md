@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- HUD 版面自適應（三個 HUD）：窄視窗依序降級（隱藏額度環 → 只留快取 % → 整個隱藏），不再蓋住標題列按鈕；彈出面板以實際位置夾在視窗內（左右各留 8px）；額度區改為與膠囊相同的深色底，淺色主題下也看得清楚；面板內固定 px 欄寬改 em，縮放時不再擠到邊框；補上 `:focus-visible` 焦點外框與 `prefers-reduced-motion`。Antigravity HUD 改為 em 單位並跟隨 `--vscode-font-size`，分頁在矮視窗固定置頂，面板可用鍵盤操作；Hermes 改為實際量測左側分頁位置並換算頁面縮放。以上以 Playwright 模擬標題列驗證，尚未在實際 App 上驗收。
+- 功能修正：Skills 更新鎖不再把殭屍行程當成執行中（容器／Codespaces 會卡 10 分鐘）；頁面觸發的 `check` 加 60 秒冷卻；推進頁面的訊息把家目錄遮蔽為 `~`；Antigravity 啟動器偵測 App 主行程，避免交接時重複啟動；單一實例鎖改放 `$XDG_RUNTIME_DIR` 或權限 0700 的個人目錄（Windows named pipe 不變）；Antigravity 額度查詢失敗時保留上次結果並標示過期，從未成功則顯示「額度無法取得」並退避重試，不再永遠停在「讀取中」。
 - 文件：於 `SECURITY.md`／`SECURITY.en.md` 揭露 HUD 會注入 App 內任何 localhost／127.0.0.1 頁面、本機開發頁可讀取 HUD 資料的殘餘風險（維持現狀，不修改程式）。
 - 修正 `antigravity-zh-tw/launch-zh-tw.js` 於 Windows 未設定 `LOCALAPPDATA` 時載入即崩潰，以及 `hermes-cache-watch/launch-hermes-hud.js` 同情況下組出相對路徑 `Programs\Hermes\Hermes.exe`：兩者改用 `shared/app-launch.js` 新增的 `localAppData()`，未設定時退回使用者目錄下的 `AppData\Local`。Windows 尚未實機驗證。
 - macOS：ChatGPT／Codex 已在沒有除錯埠的狀態下執行時，啟動器改為詢問是否重新啟動；同意後只對經核心回報路徑確認過的主行程送出 `SIGTERM`（等同 ⌘Q），最多等 20 秒，絕不強制終止，逾時則放棄並提示。尚未在實際的 Mac 上驗證。

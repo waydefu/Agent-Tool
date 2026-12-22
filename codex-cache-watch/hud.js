@@ -7,14 +7,17 @@
   const css = `
 #codex-cache-hud{position:fixed;top:10px;right:148px;z-index:45;font:calc(var(--text-xs,13px)*clamp(.75,var(--codex-window-zoom,1),1.6))/1.45 var(--font-sans-default,system-ui,"Microsoft JhengHei",sans-serif);font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:.6em;user-select:none}
 #codex-cache-hud.compact .quota{display:none}
-#codex-cache-hud .quota{font-size:.92em;color:#b2b2bc;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:.3em}
+#codex-cache-hud.compact2 .pill-ctx{display:none}
+#codex-cache-hud.hide-hud{visibility:hidden}
+#codex-cache-hud .quota{font-size:.92em;color:#b2b2bc;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:.3em;padding:.22em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42}
 #codex-cache-hud .quota b{font-weight:600}
 #codex-cache-hud .quota .qtag{font-size:.84em;color:#9a9aa6;margin-left:.15em;font-weight:600;letter-spacing:.2px}
 #codex-cache-hud .quota svg{display:block;width:1.9em;height:1.9em}
 #codex-cache-hud .quota .sep{margin:0 .3em;color:#55555c}
 #codex-cache-hud .pill{cursor:pointer;padding:.22em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.38em;font-size:.96em}
 #codex-cache-hud .pill:hover{background:#34343c}#codex-cache-hud .pill b{font-weight:600}
-#codex-cache-hud .pill:focus-visible,#codex-cache-hud .tab:focus-visible,#codex-cache-hud .conv:focus-visible,#codex-cache-hud .badge:focus-visible,#codex-cache-hud .link:focus-visible,#codex-cache-hud .pin-btn:focus-visible{outline:1px solid #79b8ff;outline-offset:1px}
+#codex-cache-hud .pill:focus-visible,#codex-cache-hud .skills-dot:focus-visible,#codex-cache-hud .tab:focus-visible,#codex-cache-hud [role="button"]:focus-visible,#codex-cache-hud .mini-ctx:focus-visible,#codex-cache-hud .fold-hd:focus-visible,#codex-cache-hud .picker:focus-visible,#codex-cache-hud .conv:focus-visible,#codex-cache-hud .badge:focus-visible,#codex-cache-hud .link:focus-visible,#codex-cache-hud .pin-btn:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){#codex-cache-hud *{transition:none!important}}
 #codex-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
 #codex-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
 #codex-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -207,20 +210,37 @@
         }
       }
       const avail = hudRight - minLeft;
-      const compact = root.classList.contains('compact');
-      if (!compact && root.offsetWidth > 0) lastFullWidth = root.offsetWidth;
-      if (lastFullWidth > 0) {
-        if (!compact && avail < lastFullWidth) root.classList.add('compact');
-        else if (compact && avail >= lastFullWidth + 24) root.classList.remove('compact');
+      const cl = root.classList;
+      // 三段降級：完整 → compact（隱藏額度環）→ compact2（藥丸只留快取%）→ 仍放不下則隱藏整個 HUD。
+      // 先還原成完整狀態再量測，避免用降級後的寬度誤判。
+      cl.remove('compact', 'compact2', 'hide-hud');
+      const fullW = root.offsetWidth;
+      if (fullW > 0) lastFullWidth = fullW;
+      if (fullW > 0 && avail < fullW) {
+        cl.add('compact');
+        if (avail < root.offsetWidth) {
+          cl.add('compact2');
+          if (avail < root.offsetWidth) cl.add('hide-hud');
+        }
       }
     }
 
-    // 避免極窄視窗展開下拉面板時超出左側邊界。
+    // 避免極窄視窗或放大時下拉面板超出左右邊界：先套用原邏輯，再用實際矩形夾回 8px 內。
     const box = root.querySelector?.('.box');
     if (box && box.style) {
       const maxW = box.offsetWidth > 0 ? Math.min(box.offsetWidth, winW - 16) : Math.min(420, winW - 16);
       const overflowLeft = maxW + 8 - hudRight;
       box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, rightPx - 8))}px` : '';
+      if (typeof box.getBoundingClientRect === 'function' && box.offsetWidth > 0) {
+        const br = box.getBoundingClientRect();
+        let shift = 0;
+        if (br.left < 8) shift = 8 - br.left;
+        else if (br.right > winW - 8) shift = (winW - 8) - br.right;
+        if (shift) {
+          const cur = parseFloat(box.style.right) || 0;
+          box.style.right = `${Math.round((cur - shift) * 100) / 100}px`;
+        }
+      }
     }
   }
 
@@ -265,9 +285,9 @@
       }
     };
     const pillEl = root.querySelector('.pill');
-    pillEl.onclick = () => root.classList.toggle('open');
+    pillEl.onclick = () => { root.classList.toggle('open'); place(); };
     pillEl.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); place(); }
     };
     const boxEl = root.querySelector('.box');
     const handleBoxAction = (e) => {
@@ -607,7 +627,7 @@
     ];
     h += `<div class="fold">` + folds.map(([k, arr]) => {
       const isOpen = openFolds.has(k);
-      return `<div class="fold-hd" data-fold="${esc(k)}"><span>${isOpen ? '▾' : '▸'} ${esc(cat(k))}</span><span class="muted">${arr.length}</span></div>` +
+      return `<div class="fold-hd" role="button" tabindex="0" data-fold="${esc(k)}"><span>${isOpen ? '▾' : '▸'} ${esc(cat(k))}</span><span class="muted">${arr.length}</span></div>` +
         (isOpen ? `<div class="fold-bd">${arr.length ? arr.map((item) => `<div>· ${esc(listLabel(item))}</div>`).join('') : `<div>${t('（無）', '(none)')}</div>`}</div>` : '');
     }).join('') + `</div>`;
     return h;
@@ -652,7 +672,7 @@
     const hasCtx = cur?.breakdown != null && cur.breakdown.used_pct != null;
     pill.innerHTML = `${hasCtx ? `<span class="ctx-dot" style="background:${ctxColor(curCtxPct)}" title="${t('上下文已用', 'Context used')} ${curCtxPct}%"></span>` : ''}` +
       `${t('快取', 'Cache')} <b style="color:${color(pillHit)}">${pctInt(pillHit)}%</b>` +
-      (hasCtx ? ` <span class="pill-sep">·</span> ${t('上下文', 'Context')} <b style="color:${ctxTextColor(curCtxPct)}">${pctInt(curCtxPct)}%</b>` : '');
+      (hasCtx ? `<span class="pill-ctx"> <span class="pill-sep">·</span> ${t('上下文', 'Context')} <b style="color:${ctxTextColor(curCtxPct)}">${pctInt(curCtxPct)}%</b></span>` : '');
     pill.title = cur
       ? `${pinned ? t('已鎖定對話', 'Pinned conversation') : isDetected ? t('目前對話', 'Current conversation') : t('最新對話', 'Latest conversation')} (${cur.title}) ${t('快取命中率', 'cache hit rate')} ${pillHit}%${hasCtx ? ` · ${t('上下文已用', 'context used')} ${curCtxPct}%` : ''}`
       : t('全部對話快取命中率', 'Cache hit rate for all conversations');
@@ -698,10 +718,10 @@
         `<div class="mini-ctx-lbl"><span>${t('上下文', 'Context')}</span><span>${wan(b.used)} / ${wan(b.limit)} (${pct}%)</span></div>` +
         `<div class="bar" style="height:5px;margin:0"><span style="width:${pct}%;background:${ctxColor(pct)}"></span></div></div>`;
     };
-    const head = (c) => `<div class="row" style="grid-template-columns:1fr 52px"><b>${name(c)}</b><em style="color:${color(c.hit)}">${c.hit}%</em></div>${detail(c, true)}`;
+    const head = (c) => `<div class="row" style="grid-template-columns:1fr 4.6em"><b>${name(c)}</b><em style="color:${color(c.hit)}">${c.hit}%</em></div>${detail(c, true)}`;
     h += cur
       ? `<div class="cur">` +
-        (ks.length ? `<div class="row" style="grid-template-columns:1fr 52px"><span>${t('合計（主對話＋', 'Total (main + ')}${ks.length} ${t('個子代理）', 'subagents)')}<span class="badge" role="button" tabindex="0" data-cur-kids="1">${openCurKids ? '▾ ' + t('收合子代理', 'Hide subagents') : '▸ ' + t('展開子代理', 'Show subagents')}</span></span><em style="color:${color(pillHit)}"><b>${pillHit}%</b></em></div>` : '') +
+        (ks.length ? `<div class="row" style="grid-template-columns:1fr 4.6em"><span>${t('合計（主對話＋', 'Total (main + ')}${ks.length} ${t('個子代理）', 'subagents)')}<span class="badge" role="button" tabindex="0" data-cur-kids="1">${openCurKids ? '▾ ' + t('收合子代理', 'Hide subagents') : '▸ ' + t('展開子代理', 'Show subagents')}</span></span><em style="color:${color(pillHit)}"><b>${pillHit}%</b></em></div>` : '') +
         head(cur) + miniCtx(cur) +
         (openCurKids ? ks.map(head).join('') : '') +
         `</div>`
@@ -730,7 +750,7 @@
       const badge = cKids.length ? `<span class="badge" role="button" tabindex="0" data-kids="${esc(c.id)}" title="${t('展開／收合子代理對話', 'Toggle subagent conversations')}">${kidsOpen ? '▾' : '+'}${cKids.length} ${t('子代理', 'sub')}</span>` : '';
       const pinBtn = `<button type="button" class="pin-btn${isPinned ? ' active' : ''}" data-pin="${esc(c.id)}" title="${isPinned ? t('取消鎖定，回到自動跟隨', 'Unpin and return to auto-follow') : t('鎖定此對話顯示在主卡片與標籤', 'Pin this conversation to pill and main card')}">${isPinned ? '●' : '◎'}</button>`;
       return `<div class="conv-wrap">` +
-        `<div class="row conv" role="button" tabindex="0" data-conv="${esc(c.id)}"${indent ? ' style="padding-left:16px"' : ''}>` +
+        `<div class="row conv" role="button" tabindex="0" data-conv="${esc(c.id)}"${indent ? ' style="padding-left:1.2em"' : ''}>` +
         `<span${indent ? ' class="muted"' : ''}>${indent ? '└ ' : ''}${c.id === cur?.id ? '▶ ' : ''}${name(c)}${badge}</span>` +
         `<span class="muted">${esc(c.time)}</span><em style="color:${color(c.hit)}">${c.hit}%</em></div>${pinBtn}</div>` +
         (expanded.has(c.id) ? detail(c, true) : '') +

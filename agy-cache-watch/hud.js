@@ -3,57 +3,62 @@
 (() => {
   const GEN = String(Date.now()); window.__agyHudGen = GEN;
   const css = `
-#agy-cache-hud{position:fixed;top:11px;right:172px;z-index:40;font:12px/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:8px;user-select:none}
+#agy-cache-hud{position:fixed;top:11px;right:172px;z-index:40;font:var(--vscode-font-size,12px)/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:.65em;user-select:none}
 #agy-cache-hud.compact .quota{display:none}
-#agy-cache-hud .quota{font-size:11px;color:#9a9aa3;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:3px}
-#agy-cache-hud .quota b{font-weight:600}#agy-cache-hud .quota svg{display:block}#agy-cache-hud .quota .sep{margin:0 4px;color:#55555c}
-#agy-cache-hud .pill{cursor:pointer;padding:2px 9px;border-radius:11px;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;display:flex;align-items:center;gap:5px}
+#agy-cache-hud.compact2 .ctxpart{display:none}
+#agy-cache-hud.hud-off{visibility:hidden}
+#agy-cache-hud .quota{font-size:.92em;color:#b4b4bc;white-space:nowrap;cursor:default;display:flex;align-items:center;gap:.25em;padding:.18em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42}
+#agy-cache-hud .quota.stale{opacity:.55}
+#agy-cache-hud .quota:empty{display:none}
+#agy-cache-hud .quota b{font-weight:600}#agy-cache-hud .quota svg{display:block;width:1.75em;height:1.75em}#agy-cache-hud .quota .sep{margin:0 .35em;color:#6e6e78}
+#agy-cache-hud .pill{cursor:pointer;padding:.17em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;display:flex;align-items:center;gap:.4em}
 #agy-cache-hud .pill:hover{background:#34343c}#agy-cache-hud .pill b{font-weight:600}
-#agy-cache-hud .ctx-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex-shrink:0}
-#agy-cache-hud .pill-sep{color:#6e6e78;margin:0 1px}
-#agy-cache-hud .pill:focus-visible,#agy-cache-hud .tab:focus-visible,#agy-cache-hud .link:focus-visible,#agy-cache-hud .skills-dot:focus-visible{outline:1px solid #79b8ff;outline-offset:1px}
-#agy-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:18px;height:18px;line-height:1;font-size:11px;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+#agy-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
+#agy-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
+#agy-cache-hud [role="button"]:focus-visible,#agy-cache-hud button:focus-visible,#agy-cache-hud .picker:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
+#agy-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.92em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #agy-cache-hud .skills-dot[hidden]{display:none}
 #agy-cache-hud .skills-dot:hover{background:#25426b;color:#fff}
-#agy-cache-hud .skills-banner{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 8px;padding:5px 8px;background:#1c2a40;border:1px solid #2e4e7a;border-radius:6px;font-size:11.5px;color:#c9dcf7}
-#agy-cache-hud .skills-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid #32323a;font-size:11px;color:#8b8b94}
+#agy-cache-hud .skills-banner{display:flex;align-items:center;justify-content:space-between;gap:.5em;margin:0 0 .67em;padding:.42em .67em;background:#1c2a40;border:1px solid #2e4e7a;border-radius:.5em;font-size:.96em;color:#c9dcf7}
+#agy-cache-hud .skills-foot{display:flex;align-items:center;justify-content:space-between;gap:.5em;margin-top:.5em;padding-top:.5em;border-top:1px solid #32323a;font-size:.92em;color:#8b8b94}
 #agy-cache-hud .skills-banner .link,#agy-cache-hud .skills-foot .link{margin:0}
-#agy-cache-hud .box{display:none;position:absolute;right:0;top:26px;width:378px;max-width:calc(100vw - 16px);max-height:80vh;overflow:auto;padding:12px 14px;background:#232328;border:1px solid #3a3a42;border-radius:10px;box-shadow:0 8px 24px #000a}
+#agy-cache-hud .box{display:none;position:absolute;right:0;top:2.17em;box-sizing:border-box;width:clamp(360px,34em,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:80vh;overflow:auto;padding:0 1.17em 1em;background:#232328;border:1px solid #3a3a42;border-radius:.83em;box-shadow:0 .67em 2em #000a}
 #agy-cache-hud.open .box{display:block}
-#agy-cache-hud .tabs{display:flex;gap:6px;margin-bottom:10px;background:#19191d;padding:3px;border-radius:8px;border:1px solid #32323a}
-#agy-cache-hud .tab{flex:1;text-align:center;padding:4px 0;border-radius:6px;cursor:pointer;color:#9a9aa3;font-size:12px;font-weight:500}
+#agy-cache-hud .tabs{position:sticky;top:0;z-index:2;display:flex;gap:.5em;margin:0 -1.17em .83em;padding:1em 1.17em .67em;background:#232328;border-bottom:1px solid #32323a}
+#agy-cache-hud .tab{flex:1;text-align:center;padding:.33em 0;border-radius:.5em;cursor:pointer;color:#9a9aa3;font-size:1em;font-weight:500;background:#19191d;border:1px solid #32323a}
 #agy-cache-hud .tab.active{background:#2e2e37;color:#fff}
-#agy-cache-hud h4{margin:12px 0 4px;font-size:12px;color:#9a9aa3;font-weight:500}
-#agy-cache-hud .bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:#333;margin:6px 0 8px}
+#agy-cache-hud h4{margin:1em 0 .33em;font-size:1em;color:#9a9aa3;font-weight:500}
+#agy-cache-hud .bar{display:flex;height:.5em;border-radius:.25em;overflow:hidden;background:#333;margin:.5em 0 .67em}
 #agy-cache-hud .bar span{display:block;height:100%}
-#agy-cache-hud .row{display:grid;grid-template-columns:10px 1fr auto 52px;gap:6px;align-items:center;padding:2.5px 0}
-#agy-cache-hud .row i{width:9px;height:9px;border-radius:2px}#agy-cache-hud .row em{font-style:normal;text-align:right;color:#c9c9cf}
+#agy-cache-hud .row{display:grid;grid-template-columns:.83em 1fr auto 4.33em;gap:.5em;align-items:center;padding:.21em 0}
+#agy-cache-hud .row i{width:.75em;height:.75em;border-radius:.17em}#agy-cache-hud .row em{font-style:normal;text-align:right;color:#c9c9cf}
 #agy-cache-hud .row span.dotted{text-decoration:underline dotted #777;text-underline-offset:3px}
-#agy-cache-hud .subrow{display:grid;grid-template-columns:14px 1fr auto 52px;gap:6px;align-items:center;padding:1.5px 0 1.5px 12px;font-size:11.5px;color:#9a9aa3}
+#agy-cache-hud .subrow{display:grid;grid-template-columns:1.17em 1fr auto 4.33em;gap:.5em;align-items:center;padding:.13em 0 .13em 1em;font-size:.96em;color:#9a9aa3}
 #agy-cache-hud .subrow .tree{color:#5e5e68;font-family:monospace}
 #agy-cache-hud .subrow em{font-style:normal;text-align:right;color:#b4b4bc}
-#agy-cache-hud .badge{display:inline-block;margin-left:5px;padding:0 5px;border-radius:8px;background:#2f2f38;border:1px solid #42424d;color:#a8b3cf;font-size:10.5px;line-height:1.5;cursor:pointer;vertical-align:middle}
+#agy-cache-hud .badge{display:inline-block;margin-left:.42em;padding:0 .42em;border-radius:.67em;background:#2f2f38;border:1px solid #42424d;color:#a8b3cf;font-size:.88em;line-height:1.5;cursor:pointer;vertical-align:middle}
 #agy-cache-hud .badge:hover{background:#3a3a46;color:#fff}
-#agy-cache-hud .conv{cursor:pointer;grid-template-columns:1fr auto 52px;border-radius:4px;padding:3px 4px}
+#agy-cache-hud .conv{cursor:pointer;grid-template-columns:1fr auto 4.33em;border-radius:.33em;padding:.25em .33em}
 #agy-cache-hud .conv:hover{background:#2c2c33}#agy-cache-hud .conv span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#agy-cache-hud .cur{background:#2a2a31;border:1px solid #34343c;border-radius:8px;padding:8px 10px}
-#agy-cache-hud .spark{display:flex;align-items:flex-end;gap:1px;height:26px;background:#2b2b31;border-radius:3px;padding:2px;margin:4px 0 6px;overflow:hidden}
+#agy-cache-hud .cur{background:#2a2a31;border:1px solid #34343c;border-radius:.67em;padding:.67em .83em}
+#agy-cache-hud .spark{display:flex;align-items:flex-end;gap:1px;height:2.17em;background:#2b2b31;border-radius:.25em;padding:.17em;margin:.33em 0 .5em;overflow:hidden}
 #agy-cache-hud .spark span{flex:1 1 0;min-width:0;border-radius:1px}
 #agy-cache-hud .muted{color:#8b8b94}
-#agy-cache-hud .link{color:#79b8ff;cursor:pointer;font-size:11.5px;margin:2px 0 4px;padding:2px 7px;background:#1f293a;border:1px solid #2e4369;border-radius:5px;display:inline-block}
+#agy-cache-hud .link{color:#79b8ff;cursor:pointer;font-size:.96em;margin:.17em 0 .33em;padding:.17em .6em;background:#1f293a;border:1px solid #2e4369;border-radius:.42em;display:inline-block}
 #agy-cache-hud .link:hover{background:#26354d;text-decoration:none}
-#agy-cache-hud .picker{width:100%;margin-bottom:8px;padding:4px 6px;background:#19191d;color:#e6e6e6;border:1px solid #3a3a42;border-radius:6px;font:12px/1.4 system-ui,"Microsoft JhengHei",sans-serif}
-#agy-cache-hud .ctx-head{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:600;margin-bottom:4px}
-#agy-cache-hud .ctx-head small{font-weight:400;color:#9a9aa3;font-size:12px}
-#agy-cache-hud .fold{border-top:1px solid #32323a;margin-top:6px;padding-top:4px}
-#agy-cache-hud .fold-hd{display:flex;justify-content:space-between;align-items:center;padding:4px 2px;cursor:pointer;color:#c9c9cf}
+#agy-cache-hud .picker{width:100%;margin-bottom:.67em;padding:.33em .5em;background:#19191d;color:#e6e6e6;border:1px solid #3a3a42;border-radius:.5em;font:1em/1.4 system-ui,"Microsoft JhengHei",sans-serif}
+#agy-cache-hud .ctx-head{display:flex;justify-content:space-between;align-items:baseline;font-size:1.08em;font-weight:600;margin-bottom:.33em}
+#agy-cache-hud .ctx-head small{font-weight:400;color:#9a9aa3;font-size:.92em}
+#agy-cache-hud .fold{border-top:1px solid #32323a;margin-top:.5em;padding-top:.33em}
+#agy-cache-hud .fold-hd{display:flex;justify-content:space-between;align-items:center;padding:.33em .17em;cursor:pointer;color:#c9c9cf}
 #agy-cache-hud .fold-hd:hover{color:#fff}
-#agy-cache-hud .fold-bd{padding:3px 0 4px 14px;max-height:140px;overflow:auto;font-size:11px;color:#9a9aa3}
-#agy-cache-hud .fold-bd div{padding:1.5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#agy-cache-hud .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+#agy-cache-hud .fold-bd{padding:.25em 0 .33em 1.17em;max-height:11.7em;overflow:auto;font-size:.92em;color:#9a9aa3}
+#agy-cache-hud .fold-bd div{padding:.13em 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agy-cache-hud .foot{display:flex;justify-content:space-between;align-items:center;margin-top:.67em}
 #agy-cache-hud .box::-webkit-scrollbar,#agy-cache-hud .fold-bd::-webkit-scrollbar{width:5px;height:5px}
 #agy-cache-hud .box::-webkit-scrollbar-thumb,#agy-cache-hud .fold-bd::-webkit-scrollbar-thumb{background:#43434f;border-radius:3px}
-#agy-cache-hud .box::-webkit-scrollbar-track,#agy-cache-hud .fold-bd::-webkit-scrollbar-track{background:transparent}`;
+#agy-cache-hud .box::-webkit-scrollbar-track,#agy-cache-hud .fold-bd::-webkit-scrollbar-track{background:transparent}
+@media (prefers-reduced-motion:reduce){#agy-cache-hud *{transition:none!important}}`;
   const LANG = window.__agentToolLang === 'en' ? 'en' : 'zh-TW';
   const t = (zh, en) => LANG === 'en' ? en : zh;
   const categories = { '訊息': 'Chat messages', '系統工具': 'Built-in tools', 'MCP 工具': 'MCP tools',
@@ -87,7 +92,7 @@
   };
   let root, data = null, shown = '', activeTab = 'cache', inspectId = '', expanded = new Set(), openFolds = new Set(), openKids = new Set(), openCurKids = false;
   let skillsState = null, listenersBound = false;
-  let lastFullWidth = 0, trackRaf = 0, trackUntil = 0, layoutObserver = null, observedTargets = [];
+  let trackRaf = 0, trackUntil = 0, layoutObserver = null, observedTargets = [];
 
   function syncSkillsDot() {
     if (!root || typeof root.querySelector !== 'function') return;
@@ -181,7 +186,7 @@
       root.style.top = '';
       root.style.right = '';
       if (box && box.style) box.style.right = '';
-      if (root.classList && typeof root.classList.remove === 'function') root.classList.remove('compact');
+      if (root.classList && typeof root.classList.remove === 'function') for (const k of ['compact', 'compact2', 'hud-off']) root.classList.remove(k);
       return;
     }
     const right = Math.max(8, Math.round(winW - a.left + 8));
@@ -189,29 +194,44 @@
     const h = root.offsetHeight || 24;
     root.style.top = `${Math.max(4, Math.round(a.top + (a.height - h) / 2))}px`;
 
-    // 空間保護：主窗格太窄時暫時隱藏額度環，保留快取藥丸不遮擋左側標題。
+    // 空間保護（三段）：先隱藏額度環（compact），再隱藏藥丸的上下文部分（compact2），仍放不下就整個隱藏（hud-off）。
+    // 各段寬度直接量測（同步 layout、不觸發繪製），不再依賴快取的完整寬度。
     if (root.classList && typeof root.classList.contains === 'function') {
       const barRect = a.bar ? visibleRect(a.bar) : null;
-      const compact = root.classList.contains('compact');
+      const cl = root.classList;
       if (barRect) {
         const crumbRect = visibleRect(a.bar.firstElementChild);
         const minLeft = Math.min(crumbRect ? crumbRect.right + 12 : barRect.left + 12, barRect.left + 140);
         const avail = a.left - 8 - minLeft;
-        if (!compact && root.offsetWidth > 0) lastFullWidth = root.offsetWidth;
-        if (lastFullWidth > 0) {
-          if (!compact && avail < lastFullWidth) root.classList.add('compact');
-          else if (compact && avail >= lastFullWidth + 24) root.classList.remove('compact');
+        const levels = [[], ['compact'], ['compact', 'compact2']];
+        let fit = -1;
+        for (let i = 0; i < levels.length; i++) {
+          for (const k of ['compact', 'compact2']) levels[i].includes(k) ? cl.add(k) : cl.remove(k);
+          if (root.offsetWidth <= avail) { fit = i; break; }
         }
-      } else if (compact) {
-        root.classList.remove('compact');
+        if (fit < 0) { cl.add('compact'); cl.add('compact2'); cl.add('hud-off'); cl.remove('open'); }
+        else cl.remove('hud-off');
+      } else {
+        for (const k of ['compact', 'compact2', 'hud-off']) cl.remove(k);
       }
     }
-    // 避免極窄視窗展開下拉面板時超出左側邊界。
+    // 下拉面板：以實際矩形夾在視窗內（左緣 ≥ 8px、右緣 ≤ 視窗寬 - 8px）。
     if (box && box.style) {
-      const hudRight = winW - right;
-      const maxW = Math.min(378, winW - 16);
-      const overflowLeft = maxW + 8 - hudRight;
-      box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, right - 8))}px` : '';
+      box.style.right = '';
+      if (typeof box.getBoundingClientRect === 'function') {
+        const br = box.getBoundingClientRect();
+        if (br && br.width > 0) {
+          let dx = 0;
+          if (br.right > winW - 8) dx = (winW - 8) - br.right;
+          if (br.left + dx < 8) dx = 8 - br.left;
+          if (dx) box.style.right = `${-Math.round(dx)}px`;
+        }
+      } else {
+        const hudRight = winW - right;
+        const maxW = Math.min(378, winW - 16);
+        const overflowLeft = maxW + 8 - hudRight;
+        box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, right - 8))}px` : '';
+      }
     }
   }
 
@@ -267,9 +287,10 @@
       }
     };
     const pillEl = root.querySelector('.pill');
-    pillEl.onclick = () => root.classList.toggle('open');
-    pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); } };
-    root.querySelector('.box').onclick = (e) => {
+    pillEl.onclick = () => { root.classList.toggle('open'); place(); };
+    pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); place(); } };
+    const boxEl = root.querySelector('.box');
+    const handleBoxAction = (e) => {
       if (e.target.closest('[data-skills-check]')) { triggerSkills('check'); return; }
       if (e.target.closest('[data-skills-update]')) { triggerSkills('update'); return; }
       const collapseEl = e.target.closest('[data-collapse-all]');
@@ -287,7 +308,21 @@
       const el = e.target.closest('[data-conv]'); if (!el) return;
       const id = el.getAttribute('data-conv'); expanded.has(id) ? expanded.delete(id) : expanded.add(id); render();
     };
-    root.querySelector('.box').onchange = (e) => {
+    boxEl.onclick = handleBoxAction;
+    // 鍵盤：Enter／空白鍵對 role="button" 元素等同點擊；重繪後把焦點還給同一個元素。
+    boxEl.onkeydown = (e) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || !e.target?.matches?.('[role="button"]')) return;
+      e.preventDefault();
+      const attr = ['data-tab', 'data-conv', 'data-kids', 'data-fold', 'data-cur-kids', 'data-ctx-id', 'data-collapse-all']
+        .find((a) => e.target.hasAttribute?.(a));
+      const val = attr ? e.target.getAttribute(attr) : null;
+      handleBoxAction(e);
+      if (attr && typeof boxEl.querySelector === 'function') {
+        const again = [...(boxEl.querySelectorAll?.(`[${attr}]`) || [])].find((n) => n.getAttribute(attr) === val);
+        if (again && typeof again.focus === 'function') again.focus();
+      }
+    };
+    boxEl.onchange = (e) => {
       if (e.target.matches('[data-ctx-picker]')) { inspectId = e.target.value; render(); }
     };
     if (!listenersBound) {
@@ -353,7 +388,7 @@
       : `${t('上下文', 'Context')} ${wan(c.context)} token`;
     return `<div class="muted">${ctxText} · ${c.calls.length} ${t('次呼叫', 'calls')} · <span title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">0%×${c.zero}</span> · ${t('快取讀取', 'Cached input')} ${wan(c.cache)} · ${t('未命中', 'Uncached')} ${wan(c.uncached)}</div><div class="spark">` +
       c.calls.slice(-80).map(([hit, m, u, cr, o]) => `<span title="${esc(m)} · ${t('命中', 'Hit')} ${hit}% · ${t('快取', 'Cache')} ${wan(cr)} · ${t('未命中', 'Uncached')} ${wan(u)} · ${t('輸出', 'Output')} ${wan(o)}" style="height:${Math.max(hit, 4)}%;background:${hit === 0 ? '#f85149' : color(hit)}"></span>`).join('') + '</div>' +
-      (showCtxLink && b ? `<div class="link" data-ctx-id="${esc(c.id)}">▸ ${t('上下文結構明細', 'View context breakdown')}</div>` : '');
+      (showCtxLink && b ? `<div class="link" role="button" tabindex="0" data-ctx-id="${esc(c.id)}">▸ ${t('上下文結構明細', 'View context breakdown')}</div>` : '');
   };
 
   function renderContextBreakdown(c) {
@@ -365,7 +400,7 @@
 
     let h = `<div class="ctx-head"><span>${t('已使用', 'Used')} ${b.used_pct}%</span><small>${wan(b.used)} / ${wan(lim)}</small></div>`;
     h += `<div class="bar" style="height:7px">${barSegs}</div>`;
-    h += `<div class="muted" style="margin-bottom:8px;font-size:11.5px">${t('資料解碼自 Antigravity 本機 gen_metadata (Field 1.9.10)，內部格式未公開，更新後可能變更。', 'Decoded from Antigravity local gen_metadata (Field 1.9.10); internal format is undocumented and may change.')}</div>`;
+    h += `<div class="muted" style="margin-bottom:.67em;font-size:.96em">${t('資料解碼自 Antigravity 本機 gen_metadata (Field 1.9.10)，內部格式未公開，更新後可能變更。', 'Decoded from Antigravity local gen_metadata (Field 1.9.10); internal format is undocumented and may change.')}</div>`;
 
     h += b.cats.map((x) => {
       const hasList = b.lists && b.lists[x.name];
@@ -380,7 +415,7 @@
     if (folds.length) {
       h += `<div class="fold">` + folds.map(([k, arr]) => {
         const isOpen = openFolds.has(k);
-        return `<div class="fold-hd" data-fold="${esc(k)}"><span>${isOpen ? '▾' : '▸'} ${esc(cat(k))}</span><span class="muted">${arr.length}</span></div>` +
+        return `<div class="fold-hd" role="button" tabindex="0" data-fold="${esc(k)}"><span>${isOpen ? '▾' : '▸'} ${esc(cat(k))}</span><span class="muted">${arr.length}</span></div>` +
           (isOpen ? `<div class="fold-bd">${arr.map((item) => `<div>・${esc(item)}</div>`).join('')}</div>` : '');
       }).join('') + `</div>`;
     }
@@ -415,7 +450,7 @@
     const hasCtx = cur?.breakdown != null && cur.breakdown.used_pct != null;
     pill.innerHTML = `${hasCtx ? `<span class="ctx-dot" style="background:${ctxColor(curCtxPct)}" title="${t('上下文已用', 'Context used')} ${curCtxPct}%"></span>` : ''}` +
       `${t('快取', 'Cache')} <b style="color:${color(pillHit)}">${pctInt(pillHit)}%</b>` +
-      (hasCtx ? ` <span class="pill-sep">·</span> ${t('上下文', 'Context')} <b style="color:${ctxTextColor(curCtxPct)}">${pctInt(curCtxPct)}%</b>` : '');
+      (hasCtx ? `<span class="ctxpart"> <span class="pill-sep">·</span> ${t('上下文', 'Context')} <b style="color:${ctxTextColor(curCtxPct)}">${pctInt(curCtxPct)}%</b></span>` : '');
     pill.title = cur
       ? `${detected ? t('目前對話', 'Current conversation') : t('最新對話', 'Latest conversation')}${ks.length ? ` + ${ks.length} ${t('個子代理', 'subagents')}` : ''} ${t('快取命中率', 'cache hit rate')} ${pillHit}%${hasCtx ? ` · ${t('上下文已用', 'context used')} ${curCtxPct}%` : ''}`
       : t('最近 7 天全部對話的快取命中率', 'Cache hit rate for all conversations in the last 7 days');
@@ -424,8 +459,8 @@
     const order = d.recent.filter((c) => !c.parent || !d.recent.some((p) => p.id === c.parent)).flatMap((c) => [c, ...kids(c.id)]);
 
     let h = `<div class="tabs">` +
-      `<div class="tab ${activeTab === 'cache' ? 'active' : ''}" data-tab="cache">${t('快取與各模型統計', 'Cache & models')}</div>` +
-      `<div class="tab ${activeTab === 'context' ? 'active' : ''}" data-tab="context">${t('上下文結構', 'Context breakdown')} (${targetCtx?.breakdown?.used_pct ?? 0}%)</div>` +
+      `<div role="button" tabindex="0" class="tab ${activeTab === 'cache' ? 'active' : ''}" data-tab="cache">${t('快取與各模型統計', 'Cache & models')}</div>` +
+      `<div role="button" tabindex="0" class="tab ${activeTab === 'context' ? 'active' : ''}" data-tab="context">${t('上下文結構', 'Context breakdown')} (${targetCtx?.breakdown?.used_pct ?? 0}%)</div>` +
       `</div>`;
 
     if (activeTab === 'context') {
@@ -438,7 +473,7 @@
       h += renderContextBreakdown(targetCtx);
       const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
       h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
-        (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
+        (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
       setBoxHtml(h);
       place();
       return;
@@ -446,9 +481,9 @@
 
     h += renderSkillsBanner();
     h += `<h4 style="margin-top:0">${detected ? t('目前對話', 'Current conversation') : t('最新對話（自動跟隨最後活躍對話）', 'Latest conversation (auto-follow)')}</h4>`;
-    const head = (c) => `<div class="row" style="grid-template-columns:1fr 52px"><b>${name(c)}</b><em style="color:${color(c.hit)}">${c.hit}%</em></div>${detail(c, true)}`;
+    const head = (c) => `<div class="row" style="grid-template-columns:1fr 4.33em"><b>${name(c)}</b><em style="color:${color(c.hit)}">${c.hit}%</em></div>${detail(c, true)}`;
     h += cur ? `<div class="cur">` +
-      (ks.length ? `<div class="row" style="grid-template-columns:1fr 52px"><span>${t('合計（主對話＋', 'Total (main + ')}${ks.length} ${t('個子代理）', 'subagents)')}<span class="badge" data-cur-kids="1">${openCurKids ? '▾ ' + t('收合子代理', 'Hide subagents') : '▸ ' + t('展開子代理', 'Show subagents')}</span></span><em style="color:${color(pillHit)}"><b>${pillHit}%</b></em></div>` : '') +
+      (ks.length ? `<div class="row" style="grid-template-columns:1fr 4.33em"><span>${t('合計（主對話＋', 'Total (main + ')}${ks.length} ${t('個子代理）', 'subagents)')}<span class="badge" role="button" tabindex="0" data-cur-kids="1">${openCurKids ? '▾ ' + t('收合子代理', 'Hide subagents') : '▸ ' + t('展開子代理', 'Show subagents')}</span></span><em style="color:${color(pillHit)}"><b>${pillHit}%</b></em></div>` : '') +
       head(cur) + (openCurKids ? ks.map(head).join('') : '') +
       (cur.parent ? `<div class="muted">${t('這是子代理，上層對話：', 'Subagent · parent conversation: ')}${name(d.recent.find((c) => c.id === cur.parent) || { id: cur.parent, title: '' })}</div>` : '') +
       '</div>'
@@ -470,14 +505,14 @@
     h += `<h4>${t('各對話（點一下展開明細，徽章展開子代理）', 'Conversations (click to expand; badge toggles subagents)')}</h4>` + roots.map((c) => {
       const cKids = kids(c.id);
       const kidsOpen = openKids.has(c.id);
-      const badge = cKids.length ? `<span class="badge" data-kids="${esc(c.id)}" title="${t('展開／收合子代理對話', 'Toggle subagent conversations')}">${kidsOpen ? '▾' : '+'}${cKids.length} ${t('子代理', 'sub')}</span>` : '';
-      return `<div class="row conv" data-conv="${esc(c.id)}"><span>${c.id === cur?.id ? '▶ ' : ''}${name(c)}${badge}</span><span class="muted">${esc(c.time)}</span><em style="color:${color(c.hit)}">${c.hit}%</em></div>` +
+      const badge = cKids.length ? `<span class="badge" role="button" tabindex="0" data-kids="${esc(c.id)}" title="${t('展開／收合子代理對話', 'Toggle subagent conversations')}">${kidsOpen ? '▾' : '+'}${cKids.length} ${t('子代理', 'sub')}</span>` : '';
+      return `<div class="row conv" role="button" tabindex="0" data-conv="${esc(c.id)}"><span>${c.id === cur?.id ? '▶ ' : ''}${name(c)}${badge}</span><span class="muted">${esc(c.time)}</span><em style="color:${color(c.hit)}">${c.hit}%</em></div>` +
         (expanded.has(c.id) ? detail(c, true) : '') +
-        (kidsOpen ? cKids.map((k) => `<div class="row conv" data-conv="${esc(k.id)}" style="padding-left:16px"><span class="muted">└ ${k.id === cur?.id ? '▶ ' : ''}${name(k)}</span><span class="muted">${esc(k.time)}</span><em style="color:${color(k.hit)}">${k.hit}%</em></div>` + (expanded.has(k.id) ? detail(k, true) : '')).join('') : '');
+        (kidsOpen ? cKids.map((k) => `<div class="row conv" role="button" tabindex="0" data-conv="${esc(k.id)}" style="padding-left:1.33em"><span class="muted">└ ${k.id === cur?.id ? '▶ ' : ''}${name(k)}</span><span class="muted">${esc(k.time)}</span><em style="color:${color(k.hit)}">${k.hit}%</em></div>` + (expanded.has(k.id) ? detail(k, true) : '')).join('') : '');
     }).join('');
     const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
     h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
-      (hasExpanded ? `<span class="link" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
+      (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
     setBoxHtml(h);
     place();
   }
@@ -491,6 +526,8 @@
     `<text x="10.5" y="13.2" text-anchor="middle" font-size="${p >= 100 ? 6.5 : 8}" fill="#e6e6e6">${p}</text></svg>`; };
   const when = (timestamp) => { const d = new Date(timestamp); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${t('重置', 'reset')}`; };
   let quotaRetry = null;
+  let quotaOk = false;
+  let quotaFails = 0;
   async function quota() {
     if (window.__agyHudGen !== GEN) return;
     const r = mount(); if (!r) return; const q = r.querySelector('.quota');
@@ -511,14 +548,28 @@
         }).join('');
       }).join('<span class="sep">｜</span>');
       q.title = '';
+      q.classList.remove('stale');
+      quotaOk = true; quotaFails = 0;
       if (quotaRetry != null) { clearTimeout(quotaRetry); quotaRetry = null; }
       place();
     } catch (e) {
       if (window.__agyHudGen !== GEN) return;
-      q.textContent = t('額度讀取中…', 'Loading quota…'); q.title = String(e && e.message || e);
+      quotaFails += 1;
+      const reason = String(e && e.message || e);
+      if (quotaOk) {
+        // 已成功顯示過：保留上次的額度環，只標示為過期，不再用「讀取中」蓋掉。
+        q.classList.add('stale');
+        q.title = t('額度暫時無法更新，顯示的是上次結果：', 'Quota could not be refreshed; showing the last result: ') + reason;
+      } else {
+        // 從未成功：連續失敗數次後改顯示「無法取得」，避免永遠停在「讀取中」。
+        q.textContent = quotaFails >= 3 ? t('額度無法取得', 'Quota unavailable') : t('額度讀取中…', 'Loading quota…');
+        q.title = reason;
+      }
       place();
       if (window.__agyHudGen === GEN && quotaRetry == null) {
-        quotaRetry = setTimeout(() => { quotaRetry = null; if (window.__agyHudGen === GEN) quota(); }, 3000);
+        // 退避重試：3 秒起跳，每次加倍，最長 60 秒。
+        const delay = Math.min(60000, 3000 * 2 ** Math.min(quotaFails - 1, 5));
+        quotaRetry = setTimeout(() => { quotaRetry = null; if (window.__agyHudGen === GEN) quota(); }, delay);
       }
     }
   }

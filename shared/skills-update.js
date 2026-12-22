@@ -19,10 +19,12 @@ const INSTALL_SCRIPT = `
 installer=$1 sha=$2 log=$3 lock=$4
 busy() { echo '${INSTALL_BUSY}' >&2; exit 75; }
 take() { (set -C; echo $$ >"$lock") 2>/dev/null; }
+# 殭屍行程（已結束但沒人回收，常見於容器裡不會 wait 的 PID 1）kill -0 仍成功，要用 ps 狀態排除；ps 不存在時維持原行為。
+alive() { kill -0 "$1" 2>/dev/null || return 1; case $(ps -o stat= -p "$1" 2>/dev/null) in Z*) return 1;; esac; return 0; }
 if ! take; then
   old=$(cat "$lock" 2>/dev/null)
   if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then
-    if [ -z "$old" ] || kill -0 "$old" 2>/dev/null; then busy; fi
+    if [ -z "$old" ] || alive "$old"; then busy; fi
   fi
   mv "$lock" "$lock.$$" 2>/dev/null || busy
   if [ "$(cat "$lock.$$")" != "$old" ]; then
@@ -54,6 +56,17 @@ function readCurrentSha(installedFile, pinFile, fsImpl = fs) {
 
 function shortSha(sha) {
   return SHA_RE.test(String(sha || '')) ? String(sha).slice(0, 7).toLowerCase() : '';
+}
+
+// 訊息會推進頁面（頁面腳本讀得到），送出前把使用者家目錄換成 ~；兩種分隔符都處理，Windows 不分大小寫。
+function redactHome(text, home = os.homedir(), isWin = process.platform === 'win32') {
+  let out = String(text || '');
+  if (!home || home.length < 2) return out;
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const body = home.split(/[\\/]+/).filter(Boolean).map(esc).join('[\\\\/]+');
+  if (!body) return out;
+  const lead = /^[\\/]/.test(home) ? '[\\\\/]+' : '';
+  return out.replace(new RegExp(`${lead}${body}(?=$|[\\\\/\\s'"):,;])`, isWin ? 'gi' : 'g'), '~');
 }
 
 function createSkillsUpdater(opts = {}) {
@@ -96,7 +109,7 @@ function createSkillsUpdater(opts = {}) {
       current: state.current,
       latest: state.latest,
       checkedAt: state.checkedAt,
-      message: state.message,
+      message: redactHome(state.message),
       hasInstaller: state.hasInstaller,
     };
   }
@@ -235,4 +248,4 @@ function createSkillsUpdater(opts = {}) {
   return { checkUpdate, runUpdate, handleAction, getSnapshot };
 }
 
-module.exports = { createSkillsUpdater, INSTALL_SCRIPT, INSTALL_BUSY, readPinnedSha, DEFAULT_PIN_FILE, DEFAULT_INSTALLER };
+module.exports = { createSkillsUpdater, redactHome, INSTALL_SCRIPT, INSTALL_BUSY, readPinnedSha, DEFAULT_PIN_FILE, DEFAULT_INSTALLER };
