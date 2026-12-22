@@ -2,6 +2,8 @@
 // 標籤顯示「目前開著的對話」的命中率（或最新對話），點開可切換「快取與各模型統計」與「上下文結構」，並支援切換查看任一歷史對話的上下文明細。
 (() => {
   const GEN = String(Date.now()); window.__agyHudGen = GEN;
+  const kit = window.__agentHudKit; // shared/hud-kit.js，注入時接在本檔之前
+  const { visibleRect } = kit;
   const css = `
 #agy-cache-hud{position:fixed;top:11px;right:172px;z-index:40;font:var(--vscode-font-size,12px)/1.45 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:.65em;user-select:none}
 #agy-cache-hud.compact .quota{display:none}
@@ -15,7 +17,7 @@
 #agy-cache-hud .pill:hover{background:#34343c}#agy-cache-hud .pill b{font-weight:600}
 #agy-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
 #agy-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
-#agy-cache-hud [role="button"]:focus-visible,#agy-cache-hud button:focus-visible,#agy-cache-hud .picker:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
+${kit.focusCss('#agy-cache-hud', ['[role="button"]', 'button', '.picker'])}
 #agy-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.92em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #agy-cache-hud .skills-dot[hidden]{display:none}
 #agy-cache-hud .skills-dot:hover{background:#25426b;color:#fff}
@@ -58,7 +60,7 @@
 #agy-cache-hud .box::-webkit-scrollbar,#agy-cache-hud .fold-bd::-webkit-scrollbar{width:5px;height:5px}
 #agy-cache-hud .box::-webkit-scrollbar-thumb,#agy-cache-hud .fold-bd::-webkit-scrollbar-thumb{background:#43434f;border-radius:3px}
 #agy-cache-hud .box::-webkit-scrollbar-track,#agy-cache-hud .fold-bd::-webkit-scrollbar-track{background:transparent}
-@media (prefers-reduced-motion:reduce){#agy-cache-hud *{transition:none!important}}`;
+${kit.reducedMotionCss('#agy-cache-hud')}`;
   const LANG = window.__agentToolLang === 'en' ? 'en' : 'zh-TW';
   const t = (zh, en) => LANG === 'en' ? en : zh;
   const categories = { '訊息': 'Chat messages', '系統工具': 'Built-in tools', 'MCP 工具': 'MCP tools',
@@ -134,13 +136,6 @@
     return `<div class="skills-foot"><span title="${esc(s.message || '')}">${t('技能', 'Skills')} ${esc(s.current || '')} · ${txt}</span>${btn}</div>`;
   }
 
-  // 取得元素的可見矩形；寬或高為 0 時視為不可見。
-  function visibleRect(el) {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
-    const r = el.getBoundingClientRect();
-    return r && r.width > 0 && r.height > 0 ? r : null;
-  }
-
   // 優先對齊主窗格標題列右側工具列（more actions / toggle overview panel），右側欄展開時會自動跟著左移。
   // 找不到工具列（歡迎頁／無對話）時退回右上角可見控制鈕中最左側者。
   function findAnchor() {
@@ -203,13 +198,7 @@
         const crumbRect = visibleRect(a.bar.firstElementChild);
         const minLeft = Math.min(crumbRect ? crumbRect.right + 12 : barRect.left + 12, barRect.left + 140);
         const avail = a.left - 8 - minLeft;
-        const levels = [[], ['compact'], ['compact', 'compact2']];
-        let fit = -1;
-        for (let i = 0; i < levels.length; i++) {
-          for (const k of ['compact', 'compact2']) levels[i].includes(k) ? cl.add(k) : cl.remove(k);
-          if (root.offsetWidth <= avail) { fit = i; break; }
-        }
-        if (fit < 0) { cl.add('compact'); cl.add('compact2'); cl.add('hud-off'); cl.remove('open'); }
+        if (kit.degrade(root, ['compact', 'compact2'], () => root.offsetWidth <= avail) < 0) { cl.add('hud-off'); cl.remove('open'); }
         else cl.remove('hud-off');
       } else {
         for (const k of ['compact', 'compact2', 'hud-off']) cl.remove(k);
@@ -221,9 +210,8 @@
       if (typeof box.getBoundingClientRect === 'function') {
         const br = box.getBoundingClientRect();
         if (br && br.width > 0) {
-          let dx = 0;
-          if (br.right > winW - 8) dx = (winW - 8) - br.right;
-          if (br.left + dx < 8) dx = 8 - br.left;
+          let dx = kit.edgeShift(br, winW);
+          if (br.left + dx < 8) dx = 8 - br.left; // 面板比視窗寬時以左緣為準
           if (dx) box.style.right = `${-Math.round(dx)}px`;
         }
       } else {
@@ -288,7 +276,7 @@
     };
     const pillEl = root.querySelector('.pill');
     pillEl.onclick = () => { root.classList.toggle('open'); place(); };
-    pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); place(); } };
+    kit.bindKeyActivate(pillEl, () => { root.classList.toggle('open'); place(); });
     const boxEl = root.querySelector('.box');
     const handleBoxAction = (e) => {
       if (e.target.closest('[data-skills-check]')) { triggerSkills('check'); return; }
@@ -310,9 +298,7 @@
     };
     boxEl.onclick = handleBoxAction;
     // 鍵盤：Enter／空白鍵對 role="button" 元素等同點擊；重繪後把焦點還給同一個元素。
-    boxEl.onkeydown = (e) => {
-      if ((e.key !== 'Enter' && e.key !== ' ') || !e.target?.matches?.('[role="button"]')) return;
-      e.preventDefault();
+    kit.bindKeyActivate(boxEl, (e) => {
       const attr = ['data-tab', 'data-conv', 'data-kids', 'data-fold', 'data-cur-kids', 'data-ctx-id', 'data-collapse-all']
         .find((a) => e.target.hasAttribute?.(a));
       const val = attr ? e.target.getAttribute(attr) : null;
@@ -321,7 +307,7 @@
         const again = [...(boxEl.querySelectorAll?.(`[${attr}]`) || [])].find((n) => n.getAttribute(attr) === val);
         if (again && typeof again.focus === 'function') again.focus();
       }
-    };
+    }, '[role="button"]');
     boxEl.onchange = (e) => {
       if (e.target.matches('[data-ctx-picker]')) { inspectId = e.target.value; render(); }
     };

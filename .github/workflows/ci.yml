@@ -46,6 +46,9 @@ jobs:
           node --check shared/cdp-owner.js
           node --check shared/cdp-session.js
           node --check shared/mac-app.js
+          node --check shared/hud-launcher.js
+          node --check shared/hud-kit.js
+          node --check shared/skills-update.js
           node --test
           node -e "require('./antigravity-zh-tw/src/locale').loadLocale('zh-TW')"
 

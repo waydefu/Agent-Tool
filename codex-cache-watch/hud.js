@@ -4,6 +4,8 @@
   const GEN = String(Date.now());
   window.__codexHudGen = GEN;
 
+  const kit = window.__agentHudKit; // shared/hud-kit.js，注入時接在本檔之前
+  const { visibleRect } = kit;
   const css = `
 #codex-cache-hud{position:fixed;top:10px;right:148px;z-index:45;font:calc(var(--text-xs,13px)*clamp(.75,var(--codex-window-zoom,1),1.6))/1.45 var(--font-sans-default,system-ui,"Microsoft JhengHei",sans-serif);font-variant-numeric:tabular-nums;color:#e6e6e6;-webkit-app-region:no-drag;display:flex;align-items:center;gap:.6em;user-select:none}
 #codex-cache-hud.compact .quota{display:none}
@@ -16,8 +18,8 @@
 #codex-cache-hud .quota .sep{margin:0 .3em;color:#55555c}
 #codex-cache-hud .pill{cursor:pointer;padding:.22em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.38em;font-size:.96em}
 #codex-cache-hud .pill:hover{background:#34343c}#codex-cache-hud .pill b{font-weight:600}
-#codex-cache-hud .pill:focus-visible,#codex-cache-hud .skills-dot:focus-visible,#codex-cache-hud .tab:focus-visible,#codex-cache-hud [role="button"]:focus-visible,#codex-cache-hud .mini-ctx:focus-visible,#codex-cache-hud .fold-hd:focus-visible,#codex-cache-hud .picker:focus-visible,#codex-cache-hud .conv:focus-visible,#codex-cache-hud .badge:focus-visible,#codex-cache-hud .link:focus-visible,#codex-cache-hud .pin-btn:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){#codex-cache-hud *{transition:none!important}}
+${kit.focusCss('#codex-cache-hud', ['.pill', '.skills-dot', '.tab', '[role="button"]', '.mini-ctx', '.fold-hd', '.picker', '.conv', '.badge', '.link', '.pin-btn'])}
+${kit.reducedMotionCss('#codex-cache-hud')}
 #codex-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
 #codex-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
 #codex-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -122,7 +124,7 @@
   let root, data = null, shown = '', activeTab = 'cache', inspectId = '', pinnedId = '', showAllConvs = false;
   let skillsState = null, listenersBound = false;
   let expanded = new Set(), openFolds = new Set(), openKids = new Set(), openCurKids = false;
-  let lastFullWidth = 0, layoutObserver = null, observedEl = null;
+  let layoutObserver = null, observedEl = null;
   const ctxColor = (p) => (p >= 90 ? '#f85149' : p >= 75 ? '#d29922' : '#4a4a55');
   const ctxTextColor = (p) => (p >= 90 ? '#f85149' : p >= 75 ? '#d29922' : '#d2d2d8');
   const DEFAULT_CONVS_LIMIT = 6;
@@ -167,12 +169,6 @@
     return `<div class="skills-foot"><span title="${esc(s.message || '')}">${t('技能', 'Skills')} ${esc(s.current || '')} · ${txt}</span>${btn}</div>`;
   }
 
-  function visibleRect(el) {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
-    const r = el.getBoundingClientRect();
-    return r && r.width > 0 && r.height > 0 ? r : null;
-  }
-
   function findMenuBar() {
     if (observedEl && (observedEl.isConnected === undefined || observedEl.isConnected) && visibleRect(observedEl)) {
       return observedEl;
@@ -213,16 +209,8 @@
       const cl = root.classList;
       // 三段降級：完整 → compact（隱藏額度環）→ compact2（藥丸只留快取%）→ 仍放不下則隱藏整個 HUD。
       // 先還原成完整狀態再量測，避免用降級後的寬度誤判。
-      cl.remove('compact', 'compact2', 'hide-hud');
-      const fullW = root.offsetWidth;
-      if (fullW > 0) lastFullWidth = fullW;
-      if (fullW > 0 && avail < fullW) {
-        cl.add('compact');
-        if (avail < root.offsetWidth) {
-          cl.add('compact2');
-          if (avail < root.offsetWidth) cl.add('hide-hud');
-        }
-      }
+      for (const k of ['compact', 'compact2', 'hide-hud']) cl.remove(k);
+      if (root.offsetWidth > 0 && kit.degrade(root, ['compact', 'compact2'], () => !(avail < root.offsetWidth)) < 0) cl.add('hide-hud');
     }
 
     // 避免極窄視窗或放大時下拉面板超出左右邊界：先套用原邏輯，再用實際矩形夾回 8px 內。
@@ -232,10 +220,7 @@
       const overflowLeft = maxW + 8 - hudRight;
       box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, rightPx - 8))}px` : '';
       if (typeof box.getBoundingClientRect === 'function' && box.offsetWidth > 0) {
-        const br = box.getBoundingClientRect();
-        let shift = 0;
-        if (br.left < 8) shift = 8 - br.left;
-        else if (br.right > winW - 8) shift = (winW - 8) - br.right;
+        const shift = kit.edgeShift(box.getBoundingClientRect(), winW);
         if (shift) {
           const cur = parseFloat(box.style.right) || 0;
           box.style.right = `${Math.round((cur - shift) * 100) / 100}px`;
@@ -286,9 +271,7 @@
     };
     const pillEl = root.querySelector('.pill');
     pillEl.onclick = () => { root.classList.toggle('open'); place(); };
-    pillEl.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); root.classList.toggle('open'); place(); }
-    };
+    kit.bindKeyActivate(pillEl, () => { root.classList.toggle('open'); place(); });
     const boxEl = root.querySelector('.box');
     const handleBoxAction = (e) => {
       if (e.target.closest('[data-skills-check]')) { triggerSkills('check'); return; }
@@ -371,12 +354,7 @@
       }
     };
     boxEl.onclick = handleBoxAction;
-    boxEl.onkeydown = (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target?.matches?.('[role="button"]')) {
-        e.preventDefault();
-        handleBoxAction(e);
-      }
-    };
+    kit.bindKeyActivate(boxEl, handleBoxAction, '[role="button"]');
     boxEl.onmouseover = (e) => {
       const bar = e.target?.closest?.('[data-tip]');
       if (!bar) return;

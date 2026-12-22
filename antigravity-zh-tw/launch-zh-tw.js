@@ -12,7 +12,7 @@ const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session'
 const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { loadLocale, buildPreloadFragment } = require('./src/locale');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge, createCacheRunner, listSources } = require('../shared/hud-launcher');
 
 const CANDIDATE_PORTS = [9339, 9341, 9342, 9343, 9344, 9345];
 const OWNER_TTL_MS = 300000;
@@ -34,7 +34,7 @@ const payloadZh = LANG === 'en' ? '' : `(() => {\n${buildPreloadFragment(loadLoc
 const CACHE_DIR = path.join(__dirname, '..', 'agy-cache-watch');
 const HUD = path.join(CACHE_DIR, 'hud.js');
 const zhPayload = () => `window.__agentToolLang = ${JSON.stringify(LANG)};\n${payloadZh}`;
-const hudLoader = createHudLoader(HUD, zhPayload);
+const hudLoader = createHudLoader(HUD, zhPayload, { kitPaths: [path.join(__dirname, '..', 'shared', 'hud-kit.js')] });
 hudLoader.load();
 
 const evaluate = evaluateTarget;
@@ -46,6 +46,13 @@ function cacheData() {
       { timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out) => resolve(err ? null : out.trim()));
   });
 }
+
+// 只有 Antigravity 對話資料庫有變動時才重跑 agy_cache.py。
+const AGY_DIRS = ['antigravity', 'antigravity-cli'].map((d) => path.join(require('os').homedir(), '.gemini', d, 'conversations'));
+const cacheRunner = createCacheRunner({
+  run: cacheData,
+  sources: () => AGY_DIRS.flatMap((d) => listSources(d, (n) => /\.db(-wal)?$/.test(n))),
+});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function targets(port = PORT, guard = ensureOwner) {
@@ -196,7 +203,7 @@ const injector = createTargetInjector({ log });
       const shouldPushCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
       tick++;
       if (shouldPushCache) {
-        const json = await cacheData();
+        const json = await cacheRunner.get();
         if (json) {
           ensureOwner();
           for (const t of list) if (injector.has(t.id) && isAntigravityPage(t)) await evaluate(t, `window.__agyCacheHud && window.__agyCacheHud(${json})`);
