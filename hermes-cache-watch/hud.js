@@ -19,7 +19,8 @@
 #hermes-cache-hud .pill{cursor:pointer;padding:.18em .72em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.35em;font-size:.96em}
 #hermes-cache-hud .pill:hover{background:#34343c}
 #hermes-cache-hud .pill b{font-weight:600}
-#hermes-cache-hud .pill:focus-visible,#hermes-cache-hud .conv:focus-visible,#hermes-cache-hud .badge:focus-visible,#hermes-cache-hud .link:focus-visible,#hermes-cache-hud .pin-btn:focus-visible{outline:1px solid #79b8ff;outline-offset:1px}
+#hermes-cache-hud .pill:focus-visible,#hermes-cache-hud .skills-dot:focus-visible,#hermes-cache-hud .tab:focus-visible,#hermes-cache-hud [role="button"]:focus-visible,#hermes-cache-hud .picker:focus-visible,#hermes-cache-hud .conv:focus-visible,#hermes-cache-hud .badge:focus-visible,#hermes-cache-hud .link:focus-visible,#hermes-cache-hud .pin-btn:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){#hermes-cache-hud *{transition:none!important}}
 #hermes-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #hermes-cache-hud .skills-dot[hidden]{display:none}
 #hermes-cache-hud .skills-dot:hover{background:#25426b;color:#fff}
@@ -94,7 +95,7 @@
 
   let root, data = null, shown = '', pinnedId = '', showAllConvs = false, expanded = new Set(), openKids = new Set(), openCurKids = false;
   let skillsState = null, listenersBound = false;
-  let lastFullWidth = 0, layoutObserver = null, observedEl = null;
+  let layoutObserver = null, observedEl = null;
 
   function syncSkillsDot() {
     if (!root || typeof root.querySelector !== 'function') return;
@@ -192,7 +193,7 @@
       }
     };
     const pillEl = root.querySelector('.pill');
-    const toggleOpen = () => root.classList.toggle('open');
+    const toggleOpen = () => { root.classList.toggle('open'); place(); };
     pillEl.onclick = toggleOpen;
     pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); } };
     const boxEl = root.querySelector('.box');
@@ -433,35 +434,53 @@
       root.style.top = root.style.right = '';
       if (box && box.style) box.style.right = '';
       if (root.classList && typeof root.classList.remove === 'function') root.classList.remove('compact');
+      root.style.visibility = '';
       return;
     }
     const b = anchor.rect;
-    const right = Math.max(8, Math.round(winW - b.left + 8));
+    // 頁面縮放（CSS zoom）時，style 的 px 會被放大，需換算回視窗座標。
+    const rr0 = typeof root.getBoundingClientRect === 'function' ? root.getBoundingClientRect() : null;
+    const z = rr0 && rr0.width > 0 && root.offsetWidth > 0 ? rr0.width / root.offsetWidth : 1;
+    const right = Math.max(8 / z, Math.round((winW - b.left + 8) / z));
     root.style.right = `${right}px`;
-    root.style.top = `${Math.max(4, Math.round(b.top + (b.height - (root.offsetHeight || 26)) / 2))}px`;
+    root.style.top = `${Math.max(4 / z, Math.round((b.top + (b.height - (root.offsetHeight || 26) * z) / 2) / z))}px`;
 
-    // Narrow titlebar guard: hide quota rings before colliding with left tabs/controls.
-    if (root.classList && typeof root.classList.contains === 'function') {
+    // 窄標題列守衛：實際量測左側元件（分頁／按鈕）的右緣，避免與 HUD 重疊。
+    // 三段降級：完整 → 隱藏額度圓環（compact）→ 整個 HUD 隱藏（visibility:hidden），絕不重疊。
+    if (root.classList && typeof root.classList.add === 'function') {
       const bar = anchor.el.parentElement;
       const barRect = visibleRect(bar);
-      const compact = root.classList.contains('compact');
       if (barRect) {
-        const minLeft = Math.min(barRect.left + 180, b.left - 90);
-        const avail = b.left - 8 - Math.max(barRect.left + 12, minLeft);
-        if (!compact && root.offsetWidth > 0) lastFullWidth = root.offsetWidth;
-        if (lastFullWidth > 0) {
-          if (!compact && avail < lastFullWidth) root.classList.add('compact');
-          else if (compact && avail >= lastFullWidth + 24) root.classList.remove('compact');
+        let leftEdge = barRect.left;
+        const kids = bar.querySelectorAll ? bar.querySelectorAll('*') : [];
+        for (const el of kids) {
+          if (el === anchor.el || anchor.el.contains(el) || el.contains(anchor.el) || root.contains(el) || el.contains(root)) continue;
+          if (el.children && el.children.length && el.tagName !== 'BUTTON') continue;
+          const r = visibleRect(el);
+          if (r && r.right <= b.left) leftEdge = Math.max(leftEdge, r.right);
         }
-      } else if (compact) {
+        const hudRightEdge = b.left - 8;
+        const avail = hudRightEdge - (leftEdge + 12);
         root.classList.remove('compact');
+        const fullW = root.offsetWidth * z;
+        root.classList.add('compact');
+        const compactW = root.offsetWidth * z;
+        if (fullW > 0 && avail >= fullW) root.classList.remove('compact');
+        root.style.visibility = compactW > 0 && avail < compactW ? 'hidden' : '';
+      } else {
+        root.classList.remove('compact');
+        root.style.visibility = '';
       }
     }
     if (box && box.style) {
-      const hudRight = winW - right;
-      const maxW = box.offsetWidth > 0 ? Math.min(box.offsetWidth, winW - 16) : Math.min(368, winW - 16);
-      const overflowLeft = maxW + 8 - hudRight;
-      box.style.right = overflowLeft > 0 ? `${-Math.round(Math.min(overflowLeft, right - 8))}px` : '';
+      box.style.right = '';
+      // 以實際 getBoundingClientRect 夾回視窗內（左右各留 8px）。
+      const br = root.classList && root.classList.contains('open') && typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
+      if (br && br.width > 0) {
+        const cur = parseFloat(box.style.right) || 0;
+        if (br.left < 8) box.style.right = `${Math.round(cur - (8 - br.left) / z)}px`;
+        else if (br.right > winW - 8) box.style.right = `${Math.round(cur + (br.right - (winW - 8)) / z)}px`;
+      }
     }
   }
 

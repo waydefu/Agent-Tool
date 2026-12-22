@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createSkillsUpdater, INSTALL_SCRIPT, INSTALL_BUSY } = require('../shared/skills-update');
+const { createSkillsUpdater, redactHome, INSTALL_SCRIPT, INSTALL_BUSY } = require('../shared/skills-update');
 
 const SHA_A = '1c4e022d3c5a6afe808d0d3113bfee11010617b5';
 const SHA_B = 'abcdef0123456789abcdef0123456789abcdef01';
@@ -265,4 +265,41 @@ test('only one installer runs at a time across launchers, and stale locks do not
     fs.utimesSync(lock, old, old);
     assert.equal((await run())[0], 0);
     assert.equal(count(), 3);
+  });
+
+test('redactHome hides the home directory in messages pushed to the page', () => {
+  assert.equal(redactHome('fail at /home/bob/.cache/x and /home/bobby/y', '/home/bob', false), 'fail at ~/.cache/x and /home/bobby/y');
+  assert.equal(redactHome('err C:\\Users\\Bob\\a c:/users/bob/b', 'C:\\Users\\Bob', true), 'err ~\\a ~/b');
+  assert.equal(redactHome('no path here', '/home/bob', false), 'no path here');
+
+  const home = os.homedir();
+  const updater = createSkillsUpdater({
+    pinFile: '/fake/.pinned-commit',
+    installer: '/fake/install-claude.sh',
+    fs: makeFs({ pin: SHA_A, installed: SHA_A }),
+    execFile: (cmd, args, opts, cb) => cb(new Error(`fatal: cannot write ${path.join(home, 'secret', 'dir')}`), '', ''),
+  });
+  return updater.checkUpdate({ force: true }).then((snap) => {
+    assert.ok(!snap.message.includes(home) || home.length < 2, snap.message);
+    assert.match(snap.message, /~/);
+  });
+});
+
+test('stale lock held by a zombie PID does not block the next installer',
+  { skip: process.platform === 'win32' && 'needs a POSIX bash' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-tool-zombie-lock-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const installer = path.join(dir, 'install-claude.sh');
+    const lock = path.join(dir, 'hud-update.lock');
+    fs.writeFileSync(installer, 'true\n');
+    // 子行程在 sh 裡結束但 sh 不回收它：sh 還在時它是殭屍
+    const holder = spawn('sh', ['-c', 'sh -c "exit 0" & echo $!; sleep 5'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    t.after(() => holder.kill());
+    const pid = await new Promise((r) => holder.stdout.once('data', (d) => r(String(d).trim())));
+    await new Promise((r) => setTimeout(r, 200));
+    fs.writeFileSync(lock, `${pid}\n`);
+    const code = await new Promise((resolve) => {
+      spawn('bash', ['-c', INSTALL_SCRIPT, 'agent-tool', installer, SHA_B, path.join(dir, 'log'), lock], { stdio: 'ignore' }).once('close', resolve);
+    });
+    assert.equal(code, 0);
   });

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
-const { createHudLoader, createSkillsBridge, acquireInstanceLock, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock } = require('../shared/hud-launcher');
+const { createHudLoader, createSkillsBridge, acquireInstanceLock, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, defaultLockPath, privateLockDir } = require('../shared/hud-launcher');
 
 class FakeWebSocket {
   constructor(url) {
@@ -445,3 +445,57 @@ test('releaseLock lets another launcher acquire the lock', async (t) => {
   await releaseLock(second);
   await releaseLock({ server: null });
 });
+
+test('createSkillsBridge rate-limits page-triggered check actions', async () => {
+  let clock = 1000000;
+  let action = 'check';
+  const handled = [];
+  const updater = {
+    async checkUpdate() { return updater.getSnapshot(); },
+    async handleAction(a) { handled.push(a); return updater.getSnapshot(); },
+    getSnapshot: () => ({ supported: true, status: 'up_to_date', message: '' }),
+  };
+  const bridge = createSkillsBridge({
+    updater, ensureOwner: () => {}, now: () => clock, checkCooldownMs: 60000,
+    evaluate: async () => true,
+    evalValue: async () => action,
+  });
+  const list = [{ id: 'p1' }];
+  const hasTarget = () => true;
+  await bridge.step(list, { hasTarget, tick: 1 });
+  await bridge.step(list, { hasTarget, tick: 2 });
+  assert.deepEqual(handled, ['check'], 'second check inside the cooldown must be ignored');
+  clock += 60001;
+  await bridge.step(list, { hasTarget, tick: 3 });
+  assert.deepEqual(handled, ['check', 'check']);
+});
+
+test('lock socket lives in a private per-user directory, not the shared tmp root',
+  { skip: (process.platform === 'win32' || typeof process.getuid !== 'function') && 'needs POSIX uid' }, (t) => {
+    const uid = process.getuid();
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-tool-lockdir-'));
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    // 沒有 XDG_RUNTIME_DIR：建立 0700 私有目錄
+    const dir = privateLockDir(uid, {}, fs, base);
+    assert.equal(dir, path.join(base, `agent-tool-${uid}`));
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    // 有可信的 XDG_RUNTIME_DIR 就用它
+    const xdg = path.join(base, 'xdg');
+    fs.mkdirSync(xdg, { mode: 0o700 });
+    assert.equal(privateLockDir(uid, { XDG_RUNTIME_DIR: xdg }, fs, base), xdg);
+    // 權限過寬的 XDG_RUNTIME_DIR 不採用
+    const loose = path.join(base, 'loose');
+    fs.mkdirSync(loose); fs.chmodSync(loose, 0o755);
+    assert.equal(privateLockDir(uid, { XDG_RUNTIME_DIR: loose }, fs, base), dir);
+    // 預先放好的符號連結、他人擁有、權限過寬的目錄都拒絕
+    const evil = path.join(base, `agent-tool-${uid + 1}`);
+    fs.mkdirSync(path.join(base, 'target'));
+    fs.symlinkSync(path.join(base, 'target'), evil);
+    assert.equal(privateLockDir(uid + 1, {}, fs, base), null);
+    assert.equal(privateLockDir(uid, {}, { ...fs, lstatSync: (p) => ({ ...fs.lstatSync(p), uid: uid + 1 }), mkdirSync: fs.mkdirSync }, base), null);
+    fs.chmodSync(dir, 0o755);
+    assert.equal(privateLockDir(uid, {}, fs, base), null);
+    // 預設路徑不會直接落在 tmp 根目錄的共用位置（除非私有目錄不可用才退回）
+    const p = defaultLockPath('antigravity', 9339);
+    assert.match(path.basename(p), /^agent-tool-antigravity-hud-(?:\d+-)?9339\.sock$/);
+  });
