@@ -100,7 +100,8 @@ function createHudHarness(file, opts = {}) {
       ],
     }] } }) })),
   };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, { filename: file, timeout: 1000 });
+  vm.createContext(context);
+  for (const f of ['shared/hud-kit.js', file]) vm.runInContext(fs.readFileSync(f, 'utf8'), context, { filename: f, timeout: 1000 });
   return {
     box, pill, quota, dot, styleEl, root, classes, document, window, docListeners, winListeners, timers,
     setElements(els) { mockEls = els; },

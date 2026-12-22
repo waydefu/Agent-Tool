@@ -6,7 +6,8 @@ const fs = require('fs');
 
 const YIELD_REQUEST = 'yield';
 
-function createHudLoader(hudPath, buildPrefix = () => '') {
+// kitPaths：要接在 hud.js 之前一起注入的共用檔；任一檔或 hud.js 的 mtime 改變都會重新載入。
+function createHudLoader(hudPath, buildPrefix = () => '', { kitPaths = [] } = {}) {
   let mtime = -1;
   let source = '';
   return {
@@ -19,9 +20,10 @@ function createHudLoader(hudPath, buildPrefix = () => '') {
           source = '';
           return true;
         }
-        const mt = fs.statSync(hudPath).mtimeMs;
+        const files = [...kitPaths, hudPath];
+        const mt = files.map((f) => fs.statSync(f).mtimeMs).join(',');
         if (mt === mtime) return false;
-        const nextSource = `${buildPrefix()}\n${fs.readFileSync(hudPath, 'utf8')}`;
+        const nextSource = [buildPrefix(), ...files.map((f) => fs.readFileSync(f, 'utf8'))].join('\n');
         mtime = mt;
         source = nextSource;
         return true;
@@ -278,8 +280,53 @@ function createSkillsBridge({ updater, evaluate, evalValue, ensureOwner, log = (
   };
 }
 
+// 統計資料快取：來源檔（資料庫、WAL 等）的修改時間與大小都沒變時，沿用上次 Python 的結果，不再重跑；
+// 但最久每 maxAgeMs 一定重算一次，讓額度重置倒數、「近 N 天」等與時間有關的內容保持正確，也補上偵測不到的變動。
+function createCacheRunner({ run, sources = () => [], maxAgeMs = 120000, now = Date.now, fsImpl = fs } = {}) {
+  let last = null;
+  let lastSig = null;
+  let lastAt = 0;
+  const signature = () => {
+    try {
+      return sources().map((p) => {
+        try {
+          const st = fsImpl.statSync(p);
+          return `${p}:${st.mtimeMs}:${st.size}`;
+        } catch {
+          return `${p}:-`;
+        }
+      }).join('|');
+    } catch {
+      return null; // 列不出來源時不快取，每次照舊重跑。
+    }
+  };
+  return {
+    async get() {
+      // 先取特徵再執行：若執行期間檔案又變了，下一輪特徵不同就會重算。
+      const sig = signature();
+      if (last != null && sig != null && sig === lastSig && now() - lastAt < maxAgeMs) return last;
+      const out = await run();
+      if (out) {
+        last = out;
+        lastSig = sig;
+        lastAt = now();
+      }
+      return out;
+    },
+  };
+}
+
+// 列出目錄下符合條件的檔案（含目錄本身，新增檔案時目錄修改時間會變）；目錄不存在就回傳空陣列。
+function listSources(dir, test, fsImpl = fs) {
+  let names = [];
+  try { names = fsImpl.readdirSync(dir); } catch { return []; }
+  return [dir, ...names.filter(test).sort().map((n) => path.join(dir, n))];
+}
+
 module.exports = {
   createHudLoader,
+  createCacheRunner,
+  listSources,
   defaultLockPath,
   privateLockDir,
   probeLock,

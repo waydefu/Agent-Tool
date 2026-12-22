@@ -4,6 +4,9 @@
   const GEN = String(Date.now());
   window.__hermesHudGen = GEN;
 
+  const kit = window.__agentHudKit; // shared/hud-kit.js，注入時接在本檔之前
+  const { visibleRect } = kit;
+
   // place() puts the HUD in the titlebar left of the settings button; this CSS top is only the
   // fallback, below the titlebar-button tooltips (they open ~5px under the titlebar, ~24px tall).
   // z-index 40: under Hermes' overlays (settings backdrop z-50, menus z-50, tooltips 200), so they
@@ -19,8 +22,8 @@
 #hermes-cache-hud .pill{cursor:pointer;padding:.18em .72em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.35em;font-size:.96em}
 #hermes-cache-hud .pill:hover{background:#34343c}
 #hermes-cache-hud .pill b{font-weight:600}
-#hermes-cache-hud .pill:focus-visible,#hermes-cache-hud .skills-dot:focus-visible,#hermes-cache-hud .tab:focus-visible,#hermes-cache-hud [role="button"]:focus-visible,#hermes-cache-hud .picker:focus-visible,#hermes-cache-hud .conv:focus-visible,#hermes-cache-hud .badge:focus-visible,#hermes-cache-hud .link:focus-visible,#hermes-cache-hud .pin-btn:focus-visible{outline:2px solid #79b8ff;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){#hermes-cache-hud *{transition:none!important}}
+${kit.focusCss('#hermes-cache-hud', ['.pill', '.skills-dot', '.tab', '[role="button"]', '.picker', '.conv', '.badge', '.link', '.pin-btn'])}
+${kit.reducedMotionCss('#hermes-cache-hud')}
 #hermes-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #hermes-cache-hud .skills-dot[hidden]{display:none}
 #hermes-cache-hud .skills-dot:hover{background:#25426b;color:#fff}
@@ -137,12 +140,6 @@
     return `<div class="skills-foot"><span title="${esc(s.message || '')}">${t('技能', 'Skills')} ${esc(s.current || '')} · ${txt}</span>${btn}</div>`;
   }
 
-  function visibleRect(el) {
-    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
-    const r = el.getBoundingClientRect();
-    return r && r.width > 0 && r.height > 0 ? r : null;
-  }
-
   function findTitlebarAnchor() {
     for (const sel of ['[data-titlebar-cluster="right"]', '[data-slot="portal-chat-bar-tools"]']) {
       const el = document.querySelector(sel);
@@ -195,7 +192,7 @@
     const pillEl = root.querySelector('.pill');
     const toggleOpen = () => { root.classList.toggle('open'); place(); };
     pillEl.onclick = toggleOpen;
-    pillEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleOpen(); } };
+    kit.bindKeyActivate(pillEl, toggleOpen);
     const boxEl = root.querySelector('.box');
     const handleBoxAction = (e) => {
       if (e.target.closest('[data-skills-check]')) { triggerSkills('check'); return; }
@@ -246,12 +243,7 @@
       }
     };
     boxEl.onclick = handleBoxAction;
-    boxEl.onkeydown = (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target?.matches?.('[role="button"]')) {
-        e.preventDefault();
-        handleBoxAction(e);
-      }
-    };
+    kit.bindKeyActivate(boxEl, handleBoxAction, '[role="button"]');
     boxEl.onchange = (e) => {
       if (e.target?.matches?.('[data-main-picker]')) {
         pinnedId = e.target.value;
@@ -461,12 +453,8 @@
         }
         const hudRightEdge = b.left - 8;
         const avail = hudRightEdge - (leftEdge + 12);
-        root.classList.remove('compact');
-        const fullW = root.offsetWidth * z;
-        root.classList.add('compact');
-        const compactW = root.offsetWidth * z;
-        if (fullW > 0 && avail >= fullW) root.classList.remove('compact');
-        root.style.visibility = compactW > 0 && avail < compactW ? 'hidden' : '';
+        const level = kit.degrade(root, ['compact'], () => { const w = root.offsetWidth * z; return w > 0 && avail >= w; });
+        root.style.visibility = level < 0 && root.offsetWidth > 0 && avail < root.offsetWidth * z ? 'hidden' : '';
       } else {
         root.classList.remove('compact');
         root.style.visibility = '';
@@ -477,9 +465,9 @@
       // 以實際 getBoundingClientRect 夾回視窗內（左右各留 8px）。
       const br = root.classList && root.classList.contains('open') && typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
       if (br && br.width > 0) {
+        const shift = kit.edgeShift(br, winW);
         const cur = parseFloat(box.style.right) || 0;
-        if (br.left < 8) box.style.right = `${Math.round(cur - (8 - br.left) / z)}px`;
-        else if (br.right > winW - 8) box.style.right = `${Math.round(cur + (br.right - (winW - 8)) / z)}px`;
+        if (shift) box.style.right = `${Math.round(cur - shift / z)}px`;
       }
     }
   }

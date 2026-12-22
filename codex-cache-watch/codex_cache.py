@@ -100,6 +100,9 @@ def default_host_lists():
     return skills, mems
 
 
+_RESPONSE_ITEM_HEAD = re.compile(r'\{"timestamp":\s*"[^"]*",\s*"type":\s*"response_item"')
+
+
 def parse_rollout(path, default_model="unknown"):
     """解析單一 rollout-*.jsonl，回傳 (calls, breakdown, rate_limits, rate_ts)。
     calls: [(idx, (model, uncached, cache_read, output, total_input))]
@@ -134,6 +137,10 @@ def parse_rollout(path, default_model="unknown"):
 
     with fh:
         for idx, line in enumerate(fh, 1):
+            # 工具輸出等 response_item 佔了紀錄檔大部分體積，但只有 additional_tools 與 developer 訊息用得到；
+            # 行首確定是 response_item 且不含這兩個關鍵字時，直接跳過 JSON 解析。行首格式不符時照常解析，不會漏算。
+            if _RESPONSE_ITEM_HEAD.match(line) and "additional_tools" not in line and "developer" not in line:
+                continue
             try:
                 d = json.loads(line)
             except ValueError:
@@ -243,8 +250,7 @@ def parse_rollout(path, default_model="unknown"):
                             agents_list.append("/root (主控代理)")
                     else:
                         cats["系統提示"] += len(txt)
-                else:
-                    cats["訊息"] += len(json.dumps(p, ensure_ascii=False))
+                # 其他 response_item（一般訊息、工具輸出）不必逐筆計算：「訊息」最後一律以 input_tokens 扣除其他分類得出。
 
     if not calls:
         return [], None, rate_limits, rate_ts
@@ -390,6 +396,45 @@ def estimate_from_sqlite(cid, model, tokens_used, hist_con, host_skills, host_me
     return calls, breakdown
 
 
+def scan_latest_rate_limits(min_ts=-1, dirs=None):
+    """在 sessions 目錄找最新的 rate_limits。只解析含 rate_limits 的行，且依檔案修改時間由新到舊，
+    一旦檔案比已找到的紀錄還舊就停止，避免每次都把全部歷史紀錄從頭解析一遍。"""
+    files = []
+    for sd in (SESS_DIRS if dirs is None else dirs):
+        for jf in glob.glob(os.path.join(sd, "**", "rollout-*.jsonl"), recursive=True):
+            try:
+                files.append((os.path.getmtime(jf), jf))
+            except OSError:
+                pass
+    files.sort(reverse=True)
+    best, best_ts = None, min_ts
+    for mt, jf in files:
+        # 事件寫入時檔案修改時間只會更新，比 best_ts 舊的檔案不可能有更新的紀錄（保留 1 小時誤差）。
+        if best is not None and mt + 3600 < best_ts:
+            break
+        try:
+            with open(jf, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"rate_limits"' not in line:
+                        continue
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    p = d.get("payload")
+                    if not isinstance(p, dict) or d.get("type") != "event_msg" or p.get("type") != "token_count":
+                        continue
+                    rl = p.get("rate_limits")
+                    if not rl:
+                        continue
+                    ts = parse_event_ts(d.get("timestamp"), rl, mt)
+                    if ts > best_ts:
+                        best, best_ts = rl, ts
+        except OSError:
+            continue
+    return best, best_ts
+
+
 def collect(days=30):
     per_model = defaultdict(lambda: [0, 0, 0, 0, 0])  # calls, uncached, cache, output, zero-hit
     convs = []
@@ -503,12 +548,7 @@ def collect(days=30):
 
     # 若最近的 rollout 還沒掃到 rate_limits，再掃描 sessions 目錄下的 jsonl
     if not latest_quota:
-        for sd in SESS_DIRS:
-            for jf in glob.glob(os.path.join(sd, "**", "rollout-*.jsonl"), recursive=True):
-                _, _, rl, rts = parse_rollout(jf)
-                if rl and rts > latest_quota_ts:
-                    latest_quota = rl
-                    latest_quota_ts = rts
+        latest_quota, latest_quota_ts = scan_latest_rate_limits(latest_quota_ts)
 
     return per_model, convs, latest_quota
 

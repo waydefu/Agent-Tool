@@ -499,3 +499,30 @@ test('lock socket lives in a private per-user directory, not the shared tmp root
     const p = defaultLockPath('antigravity', 9339);
     assert.match(path.basename(p), /^agent-tool-antigravity-hud-(?:\d+-)?9339\.sock$/);
   });
+
+test('createHudLoader prepends kit files and reloads when hud or kit mtime changes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-kit-'));
+  try {
+    const hud = path.join(dir, 'hud.js');
+    const kit = path.join(dir, 'kit.js');
+    const write = (file, text, sec) => { fs.writeFileSync(file, text); fs.utimesSync(file, sec, sec); };
+    write(kit, '/*kit-v1*/', 1000);
+    write(hud, '/*hud-v1*/', 1000);
+    const loader = createHudLoader(hud, () => '/*prefix*/', { kitPaths: [kit] });
+    assert.equal(loader.load(), true);
+    assert.equal(loader.get(), '/*prefix*/\n/*kit-v1*/\n/*hud-v1*/');
+    assert.equal(loader.load(), false);
+    write(kit, '/*kit-v2*/', 2000);
+    assert.equal(loader.load(), true);
+    assert.equal(loader.get(), '/*prefix*/\n/*kit-v2*/\n/*hud-v1*/');
+    write(hud, '/*hud-v2*/', 3000);
+    assert.equal(loader.load(), true);
+    assert.equal(loader.get(), '/*prefix*/\n/*kit-v2*/\n/*hud-v2*/');
+    // 共用檔暫時讀不到時沿用上一版，不注入缺少相依的 hud.js。
+    fs.rmSync(kit);
+    assert.equal(loader.load(), false);
+    assert.equal(loader.get(), '/*prefix*/\n/*kit-v2*/\n/*hud-v2*/');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

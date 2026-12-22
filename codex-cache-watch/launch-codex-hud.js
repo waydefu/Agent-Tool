@@ -9,7 +9,7 @@ const { PYTHON, appArgs } = require('../shared/app-launch');
 const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session');
 const { resolveMacExe, macAppRunning, macQuitApp, macDialog, macConfirm } = require('../shared/mac-app');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge, createCacheRunner, listSources } = require('../shared/hud-launcher');
 
 const PORT = 9340;
 const OWNER_TTL_MS = 300000;
@@ -24,7 +24,7 @@ const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}]
 
 const HUD = path.join(__dirname, 'hud.js');
 const PY = path.join(__dirname, 'codex_cache.py');
-const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`);
+const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`, { kitPaths: [path.join(__dirname, '..', 'shared', 'hud-kit.js')] });
 hudLoader.load();
 
 // 依資料夾名稱中的版本號（如 OpenAI.Codex_26.1.10_x64__xxx）做數值比較，而非字串排序。
@@ -131,6 +131,13 @@ function cacheData() {
       { timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out) => resolve(err ? null : out.trim()));
   });
 }
+
+// 只有 Codex 狀態資料庫有變動時才重跑 codex_cache.py（對話進行中 Codex 會更新 threads 表）。
+const CODEX_DIR = process.env.CODEX_HOME || path.join(require('os').homedir(), '.codex');
+const cacheRunner = createCacheRunner({
+  run: cacheData,
+  sources: () => ['state_5.sqlite', 'state_5.sqlite-wal', 'thread_history_1.sqlite', 'thread_history_1.sqlite-wal'].map((n) => path.join(CODEX_DIR, n)),
+});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function targets() {
@@ -293,7 +300,7 @@ function isMainPage(t) {
       const shouldPushCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
       tick++;
       if (shouldPushCache) {
-        const json = await cacheData();
+        const json = await cacheRunner.get();
         if (json) {
           ensureOwner();
           for (const t of list) {

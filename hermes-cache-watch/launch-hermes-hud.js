@@ -10,7 +10,7 @@ const { evaluateTarget, createTargetInjector } = require('../shared/cdp-session'
 const { resolveMacExe, macAppRunning, macDialog } = require('../shared/mac-app');
 const { queryQuota, createQuotaPoller } = require('./live-quota');
 const { createSkillsUpdater } = require('../shared/skills-update');
-const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge } = require('../shared/hud-launcher');
+const { createHudLoader, acquireLauncherLock, createAppMonitor, isAppUp, releaseLock, createSkillsBridge, createCacheRunner, listSources } = require('../shared/hud-launcher');
 
 const PORT = 9346;
 const OWNER_TTL_MS = 300000;
@@ -23,7 +23,7 @@ const log = (m) => { try { fs.appendFileSync(LOG, `[${new Date().toISOString()}]
 
 const HUD = path.join(__dirname, 'hud.js');
 const PY = path.join(__dirname, 'hermes_cache.py');
-const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`);
+const hudLoader = createHudLoader(HUD, () => `window.__agentToolLang = ${JSON.stringify(LANG)};`, { kitPaths: [path.join(__dirname, '..', 'shared', 'hud-kit.js')] });
 hudLoader.load();
 
 function resolveExe() {
@@ -74,6 +74,13 @@ function cacheData() {
       { timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out) => resolve(err ? null : out.trim()));
   });
 }
+
+// 只有 Hermes 資料庫有變動時才重跑 hermes_cache.py。
+const HERMES_DB = path.join(require('os').homedir(), '.hermes', 'state.db');
+const cacheRunner = createCacheRunner({
+  run: cacheData,
+  sources: () => [HERMES_DB, `${HERMES_DB}-wal`],
+});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function targets() {
@@ -214,7 +221,7 @@ function isMainPage(t) {
       const shouldRefreshCache = hud && (newlyInjected || hudChanged || tick % 15 === 0);
       tick++;
       if (shouldRefreshCache) {
-        const json = await cacheData();
+        const json = await cacheRunner.get();
         if (json) {
           try { lastCache = JSON.parse(json); cacheUpdated = true; } catch { log('invalid Hermes cache data'); }
         } else log('Hermes cache data unavailable');
