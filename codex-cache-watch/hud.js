@@ -18,9 +18,13 @@
 #codex-cache-hud .quota .sep{margin:0 .3em;color:#55555c}
 #codex-cache-hud .pill{cursor:pointer;padding:.22em .75em;border-radius:1em;background:#2a2a30;border:1px solid #3a3a42;white-space:nowrap;transition:background .15s;display:flex;align-items:center;gap:.38em;font-size:.96em}
 #codex-cache-hud .pill:hover{background:#34343c}#codex-cache-hud .pill b{font-weight:600}
+${kit.scrollHintCss('#codex-cache-hud .box', '#1e1e24')}
 ${kit.focusCss('#codex-cache-hud', ['.pill', '.skills-dot', '.tab', '[role="button"]', '.mini-ctx', '.fold-hd', '.picker', '.conv', '.badge', '.link', '.pin-btn'])}
 ${kit.reducedMotionCss('#codex-cache-hud')}
-#codex-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:inline-block;flex-shrink:0}
+#codex-cache-hud .ctx-dot{width:.5em;height:.5em;border-radius:50%;display:none;flex-shrink:0}
+#codex-cache-hud.compact2 .ctx-dot{display:inline-block}
+/* 空間不夠時先藏額度區的文字標籤（剩餘／每週／五小時），保留額度環；還不夠才整個藏起額度區。 */
+#codex-cache-hud.notag .quota .qtag{display:none}
 #codex-cache-hud .pill-sep{color:#6e6e78;margin:0 .1em}
 #codex-cache-hud .skills-dot{cursor:pointer;border:1px solid #2e6bc6;background:#1c3252;color:#79b8ff;border-radius:999px;width:1.5em;height:1.5em;line-height:1;font-size:.9em;font-weight:700;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 #codex-cache-hud .skills-dot[hidden]{display:none}
@@ -209,8 +213,8 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
       const cl = root.classList;
       // 三段降級：完整 → compact（隱藏額度環）→ compact2（藥丸只留快取%）→ 仍放不下則隱藏整個 HUD。
       // 先還原成完整狀態再量測，避免用降級後的寬度誤判。
-      for (const k of ['compact', 'compact2', 'hide-hud']) cl.remove(k);
-      if (root.offsetWidth > 0 && kit.degrade(root, ['compact', 'compact2'], () => !(avail < root.offsetWidth)) < 0) cl.add('hide-hud');
+      for (const k of ['notag', 'compact', 'compact2', 'hide-hud']) cl.remove(k);
+      if (root.offsetWidth > 0 && kit.degrade(root, ['notag', 'compact', 'compact2'], () => !(avail < root.offsetWidth)) < 0) cl.add('hide-hud');
     }
 
     // 避免極窄視窗或放大時下拉面板超出左右邊界：先套用原邏輯，再用實際矩形夾回 8px 內。
@@ -536,7 +540,7 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
       if (!skipPlace) place();
       return;
     }
-    q.innerHTML = groups.map((g) => {
+    q.innerHTML = `<span class="qtag">${t('剩餘', 'Left')}</span>` + groups.map((g) => {
       const isDefaultLabel = !g.name || g.name === 'Codex' || g.name === 'Codex / GPT' || g.name === '週額度 / 五小額度' || g.name === 'Weekly / 5h';
       const labelHtml = isDefaultLabel ? '' : `<span>${esc(g.name)}</span>`;
       const ordered = [...(g.buckets || [])].sort((a, b) => (a.window === 'week' ? -1 : 1) - (b.window === 'week' ? -1 : 1));
@@ -561,7 +565,7 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
       : `${t('上下文', 'Context')} ${wan(c.context)} token`;
     const recentCalls = c.calls.slice(-50);
     const defaultTip = t('滑過長條查看單次呼叫（顯示最近 ', 'Hover bar for call details (last ') + recentCalls.length + t(' 次）', ')');
-    return `<div class="muted">${c.estimated ? t('［推估］', '[Estimated] ') : ''}${ctxText} · ${c.calls.length} ${t('次呼叫', 'calls')} · <span title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">0%×${c.zero}</span> · ${t('快取讀取', 'Cached input')} ${wan(c.cache)} · ${t('未命中', 'Uncached')} ${wan(c.uncached)}</div>` +
+    return `<div class="muted">${c.estimated ? t('［推估］', '[Estimated] ') : ''}${ctxText} · ${c.calls.length} ${t('次呼叫', 'calls')} · <span title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${t('零命中 ', '')}${c.zero}${t(' 次', ' zero-hit')}</span> · ${t('快取讀取', 'Cached input')} ${wan(c.cache)} · ${t('未命中', 'Uncached')} ${wan(c.uncached)}</div>` +
       `<div class="spark">` +
       recentCalls.map(([hit, m, u, cr, o]) => {
         const tip = `${m} · ${t('命中', 'Hit')} ${hit}% · ${t('快取', 'Cached')} ${wan(cr)} · ${t('未命中', 'Uncached')} ${wan(u)} · ${t('輸出', 'Output')} ${wan(o)}`;
@@ -620,6 +624,7 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
     const setBoxHtml = (html) => {
       box.innerHTML = html;
       if (typeof box.scrollTop === 'number') box.scrollTop = prevScroll;
+      kit.scrollHint(box)();
     };
     if (!d || ((!d.models || !d.models.length) && (!d.recent || !d.recent.length))) {
       pill.innerHTML = `${t('快取', 'Cache')} <b>${t('無資料', 'No data')}</b>`;
@@ -675,7 +680,7 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
       h += `<select class="picker" data-ctx-picker>${convOptions(targetCtx?.id || '', false)}</select>`;
       h += renderContextBreakdown(targetCtx);
       const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-      h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+      h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('有新資料時自動更新', 'updates when new data arrives')}</span>` +
         (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
       setBoxHtml(h);
       place();
@@ -715,8 +720,8 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
       const subs = m.subs || [];
       const singleFullSub = subs.length === 1 && subs[0].calls === m.calls;
       const subBadge = singleFullSub ? ` <span class="badge" style="cursor:default" title="${t('全部呼叫皆來自此子代理', 'All calls from this subagent')}">${t('子代理', 'Sub')} ${esc(subs[0].agent)}</span>` : '';
-      return `<div class="row"><i style="background:${color(m.hit)}"></i><span>${esc(m.name)}${subBadge}</span><span class="muted" title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${m.calls} ${t('次', 'calls')} · 0%×${m.zero}</span><em>${m.hit}%</em></div>` +
-        (singleFullSub ? '' : subs.map((x, idx, arr) => `<div class="subrow"><span class="tree">${idx === arr.length - 1 ? '└' : '├'}</span><span>${t('子代理', 'Subagent')} ${esc(x.agent)}</span><span class="muted">${x.calls} ${t('次', 'calls')} · 0%×${x.zero}</span><em>${x.hit}%</em></div>`).join(''));
+      return `<div class="row"><i style="background:${color(m.hit)}"></i><span>${esc(m.name)}${subBadge}</span><span class="muted" title="${t('快取讀取為 0 的呼叫次數', 'Calls with 0 cached input')}">${m.calls} ${t('次', 'calls')} · ${t('零命中 ', '')}${m.zero}${t(' 次', ' zero-hit')}</span><em style="color:${color(m.hit)}">${m.hit}%</em></div>` +
+        (singleFullSub ? '' : subs.map((x, idx, arr) => `<div class="subrow"><span class="tree">${idx === arr.length - 1 ? '└' : '├'}</span><span>${t('子代理', 'Subagent')} ${esc(x.agent)}</span><span class="muted">${x.calls} ${t('次', 'calls')} · ${t('零命中 ', '')}${x.zero}${t(' 次', ' zero-hit')}</span><em style="color:${color(x.hit)}">${x.hit}%</em></div>`).join(''));
     }).join('');
 
     const roots = d.recent.filter((c) => !c.parent || !d.recent.some((p) => p.id === c.parent));
@@ -740,7 +745,7 @@ ${kit.reducedMotionCss('#codex-cache-hud')}
     }
 
     const hasExpanded = expanded.size > 0 || openKids.size > 0 || openCurKids;
-    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('每 30 秒自動更新', 'refreshes every 30 seconds')}</span>` +
+    h += `<div class="foot muted"><span>${t('更新', 'Updated')} ${esc(d.updated)} · ${t('有新資料時自動更新', 'updates when new data arrives')}</span>` +
       (hasExpanded ? `<span class="link" role="button" tabindex="0" style="margin:0" data-collapse-all="1">${t('收合全部', 'Collapse all')}</span>` : '') + `</div>` + renderSkillsFoot();
     setBoxHtml(h);
     place();
